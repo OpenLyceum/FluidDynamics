@@ -96,6 +96,7 @@ group, never a literal. New strings must be added to **all three** locale files;
 
 - `memory-leak:FluidFieldNode`: WebGPU engine / GPU device acquisition; needs a real adapter and ScreenView step loop.
 - `memory-leak:WebGPUFluidEngine`: needs a real `GPUDevice` and a WebGPU canvas context, neither of which exists under Vitest/happy-dom. `FluidFieldNode` (itself carved out) builds and disposes it; `tests/browser/engine.spec.ts` exercises it on a real adapter.
+- `memory-leak:ToolboxPanel`: SceneryStack 3.0 `MeasuringTapeNode.dispose()` leaves its drag listeners (on `hotkeyManager`/`globalKeyStateTracker`) and `measuredDistanceProperty` alive, so the panel can't be collected; wait for the upstream fix rather than patching the library component here.
 
 **The solver lives under `src/common/gpu/`, not `src/common/model/`.** Fleet
 convention says the view never integrates physics, but there is no CPU-side fluid

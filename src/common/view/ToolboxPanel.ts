@@ -223,14 +223,9 @@ export class ToolboxPanel extends FluidDynamicsPanel {
       tapeIconListener.dispose();
       content.disposeSubtree();
       this.rulerNode.dispose();
-      // Upstream MeasuringTapeNode.dispose() leaves its SoundDragListeners,
-      // SoundKeyboardDragListeners (registered with globalKeyStateTracker and
-      // hotkeyManager), child nodes, and measuredDistanceProperty undisposed.
-      disposeSubtreeInputListeners(this.measuringTapeNode);
-      this.measuringTapeNode.disposeSubtree();
-      if (!this.measuringTapeNode.measuredDistanceProperty.isDisposed) {
-        this.measuringTapeNode.measuredDistanceProperty.dispose();
-      }
+      // SceneryStack's MeasuringTapeNode.dispose() leaves its drag listeners and
+      // measuredDistanceProperty registered; that leak is upstream (see AGENTS.md).
+      this.measuringTapeNode.dispose();
       this.tapeUnitsProperty.dispose();
     };
   }
@@ -393,23 +388,6 @@ export class ToolboxPanel extends FluidDynamicsPanel {
   public override dispose(): void {
     super.dispose();
     this.disposeToolboxPanel();
-  }
-}
-
-/** Removes and disposes disposable input listeners throughout a subtree. */
-function disposeSubtreeInputListeners(node: Node): void {
-  for (const listener of [...node.inputListeners]) {
-    node.removeInputListener(listener);
-    if (
-      "dispose" in listener &&
-      typeof listener.dispose === "function" &&
-      !("isDisposed" in listener && listener.isDisposed)
-    ) {
-      listener.dispose();
-    }
-  }
-  for (const child of node.children) {
-    disposeSubtreeInputListeners(child);
   }
 }
 
