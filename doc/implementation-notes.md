@@ -24,19 +24,26 @@ src/
       FluidGridSpec.ts           grid geometry and dispatch arithmetic
       FluidUniforms.ts           CPU mirror of the WGSL uniform struct
       bindLayouts.ts             bind group layouts as plain, testable data
+      inflowRamp.ts              exponential inflow ramp and settling predicate
       solverSchedule.ts          how many sweeps the viscous solve needs, and at what ω
-      WebGPUFluidEngine.ts       textures, pipelines, bind groups, one frame
+      tracerSchedule.ts          distance-clocked tracer release and slot cycling
+      WebGPUFluidEngine.ts       typed GPU resource bundle, rollback factory, one frame
       shaders/*.wgsl             the solver
     view/
       FluidScreenView.ts         layout and wiring shared by both screens
-      FluidFieldNode.ts          the Scenery ↔ WebGPU bridge
+      FluidFieldNode.ts          the Scenery ↔ WebGPU bridge (pointer + keyboard stirring)
+      FluidFieldKeyboard.ts      HotkeyData and stroke/dye listeners for keyboard stirring
       FluidControlPanel.ts       sliders and pickers; option-selected control set
       FlowReadoutNode.ts         Reynolds number and regime
       FluidScaleBarNode.ts       the fixed |—–—| 0.1 m scale bar on the readout row
       ObstacleHandleNode.ts      invisible drag/keyboard handle over the body
+      ObstacleHandleKeyboard.ts  HotkeyData and arrow-key listener builder for handles
+      ObstacleHandleKnob.ts      shared knob styling and hit/touch area
       ObstacleSizeAngleHandleNode.ts, ObstacleFociHandleNode.ts,
       ObstacleThicknessHandleNode.ts
                                   visible knobs: size+tilt, ellipse foci, foil thickness
+      FluidKeyboardHelpContent.ts
+                                  keyboard-help dialog shared by both screens
       FluidRulerNode.ts          draggable 1-metre ruler (drag + keyboard + PDOM)
       ToolboxPanel.ts            toolbox the tape and ruler come from and return to
       WebGPUUnavailableNode.ts   the fallback message
@@ -48,6 +55,14 @@ src/
   preferences/                   query parameters + Preferences → Simulation
   i18n/                          StringManager + en/fr/es
 ```
+
+`common/TimeModel.ts` is template-owned and composed into both `IntroModel` and
+`LabModel` via its options API (`initiallyPlaying: true`,
+`timeSpeedMultipliers: TIME_SPEED_MULTIPLIERS` from `FluidDynamicsConstants.ts`).
+`FluidScreenView` binds `TimeControlNode` to `timer.isPlayingProperty`,
+`timer.timeSpeedProperty`, and `timer.timeSpeeds`; the paused step-forward
+button calls `timer.advance(dt * timer.speedMultiplier)` so the clock advances
+alongside the solver.
 
 ## Where the solver lives, and why it is not in the model
 
@@ -101,6 +116,21 @@ Three rules that are easy to get wrong:
 The view's `step()` deliberately does **not** call `model.step()`: joist already
 steps the active screen's model, and doing it here too runs the clock twice as
 fast.
+
+### Startup failures and typed resource bundles
+
+`WebGPUFluidEngine` initializes its GPU resources as typed bundles (`FluidFields`,
+`Pipelines`, `BindGroups`) rather than nullable fields, and exposes a static
+factory `WebGPUFluidEngine.create()` returning a discriminated `EngineCreation`
+result (`available: true` with the engine, or `available: false` with a
+`GpuUnavailableReason`). Every GPU buffer, texture, canvas context
+configuration, and error listener allocated during construction registers a
+rollback closure; if `getContext("webgpu")` returns `null` or any WebGPU call
+throws mid-startup, `create()` runs the rollback stack in reverse acquisition
+order so no partial GPU allocations leak and returns `{ available: false, reason: "noDevice" }`.
+`FluidFieldNode.startDevice()` maps both unavailable results and unexpected
+startup rejections onto `gpuUnavailableReasonProperty`, letting
+`WebGPUUnavailableNode` show the fallback cleanly.
 
 ### Presentation goes through an offscreen target
 
@@ -295,6 +325,17 @@ The keyboard-help dialog itself is one shared class with two flags, mirroring
 and no thickness, and its panel has no combo box, so both optional groups are
 off there.
 
+**The fluid channel is a focus stop: the keyboard stirs it and releases dye.**
+`common/view/FluidFieldKeyboard.ts` declares `FIELD_HOTKEY_DATA` (`stir`,
+`stirGently`, `releaseDye`) read by both `FluidFieldNode` and
+`FluidKeyboardHelpContent`. While the field has focus, a visible stirring ring
+appears; arrow keys move it one `KEYBOARD_STIR_STEP_M` step (Shift for gentler
+steps) and submit that move as a pointer stroke so the forces and dye shaders
+treat it like a drag of the same length. Space/Enter (`createReleaseDyeListener`)
+sets `dyeRequested` with a zero delta (dye at the ring, no push) and announces
+once per physical press even while held. Starting a pointer drag forgets the
+ring's prior position so the first drag frame does not jump from it.
+
 **When WebGPU is unavailable the handles are hidden**, not merely inert. There
 is no body on screen to grab, and leaving them visible would give a keyboard
 user four focusable controls naming an obstacle that is not there.
@@ -439,18 +480,24 @@ that outlives the model.
 |---|---|
 | `tests/FluidUniforms.test.ts` | the CPU/GPU struct layout contract |
 | `tests/ShaderBindings.test.ts` | the WGSL/bind-group-layout contract |
+| `tests/inflowRamp.test.ts` | exponential inflow ramp and settling window |
 | `tests/solverSchedule.test.ts` | the viscous solve's sweep count and relaxation factor |
 | `tests/tracerSchedule.test.ts` | the tracer release clock: spacing, slot cycling, paused steps |
 | `tests/FluidGridSpec.test.ts` | dispatch arithmetic, square cells, uv mapping |
 | `tests/FlowRegime.test.ts` | Reynolds thresholds and their boundaries |
 | `tests/FluidModel.test.ts` | derived Re, reset, reachable regimes, shader codes |
+| `tests/TimeModel.test.ts` | play/pause, `TIME_SPEED_MULTIPLIERS`, `advance` |
 | `tests/ObstacleGeometry.test.ts` | handle math: angle wrap, focal cap, NACA mirror |
+| `tests/ObstacleHandleKeyboard.test.ts` | obstacle handle `HotkeyData` and keyboard steps |
+| `tests/FluidFieldKeyboard.test.ts` | keyboard stirring strokes and Space/Enter dye listener |
+| `tests/WebGPUFluidEngine.test.ts` | WebGPU startup failure handling and partial resource rollback |
 | `tests/memory-leak.test.ts` | WeakRef dispose regression for both models |
 | `tests/FluidDynamicsConstants.test.ts` | the namespace registration lists every exported constant |
 | `tests/browser/engine.spec.ts` | **the solver itself**, in a real browser |
 | `tests/harness/advection.ts` | exact linear-profile transport through the production dye and velocity kernels |
 | `tests/browser/obstacle.spec.ts` | missing/restored obstacle handles and keyboard traversal |
 | `tests/browser/toolbox.spec.ts` | take-out drag, drop-to-return, click-to-park |
+| `tests/browser/webgpu-fallback.spec.ts` | unavailable WebGPU fallback UI |
 | `tests/fuzz/fuzz.spec.ts` | joist `?fuzz` and `?fuzzBoard` smoke, both with `&ea` |
 
 `fuzz.spec.ts` runs the keyboard fuzz as well as the pointer fuzz, and that is
