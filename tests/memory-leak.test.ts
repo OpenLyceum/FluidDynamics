@@ -23,6 +23,7 @@ import { ObstacleFociHandleNode } from "../src/common/view/ObstacleFociHandleNod
 import { ObstacleHandleNode } from "../src/common/view/ObstacleHandleNode.js";
 import { ObstacleSizeAngleHandleNode } from "../src/common/view/ObstacleSizeAngleHandleNode.js";
 import { ObstacleThicknessHandleNode } from "../src/common/view/ObstacleThicknessHandleNode.js";
+import { ToolboxPanel } from "../src/common/view/ToolboxPanel.js";
 import { WebGPUUnavailableNode } from "../src/common/view/WebGPUUnavailableNode.js";
 import { IntroModel } from "../src/intro/model/IntroModel.js";
 import { LabModel } from "../src/lab/model/LabModel.js";
@@ -207,6 +208,16 @@ describeDisposalLeaks([
       obstacleThicknessProperty,
       obstacleAngleProperty,
     ],
+  },
+  {
+    name: "ToolboxPanel",
+    create: () =>
+      new ToolboxPanel(fluidForViews, {
+        modelViewTransform,
+        screenViewBounds,
+        globalToViewPoint: (point) => point,
+      }),
+    keepAlive: () => [fluidForViews, modelViewTransform],
   },
   {
     name: "WebGPUUnavailableNode",
