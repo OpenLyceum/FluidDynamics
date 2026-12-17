@@ -215,6 +215,9 @@ type EngineCreation =
   | { readonly available: true; readonly engine: WebGPUFluidEngine }
   | { readonly available: false; readonly reason: "noDevice" };
 
+/**
+ * @memoryLeakRequires webgpu needs a real GPUDevice and a WebGPU canvas context.
+ */
 export class WebGPUFluidEngine {
   public readonly canvas: HTMLCanvasElement;
 

@@ -69,6 +69,9 @@ const MIN_VELOCITY_SCALE = 0.2;
 
 export type FluidFieldNodeOptions = CanvasNodeOptions;
 
+/**
+ * @memoryLeakRequires webgpu acquires the WebGPU engine and GPU device; needs a real adapter and the ScreenView step loop.
+ */
 export class FluidFieldNode extends CanvasNode {
   /** Why the field cannot be shown, or null while it can (or might still be). */
   public readonly gpuUnavailableReasonProperty: TReadOnlyProperty<GpuUnavailableReason | null>;
