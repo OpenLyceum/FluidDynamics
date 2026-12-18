@@ -20,6 +20,7 @@
  */
 
 import type { TReadOnlyProperty } from "scenerystack/axon";
+import { Shape } from "scenerystack/kite";
 import { Circle } from "scenerystack/scenery";
 import FluidDynamicsColors from "../../FluidDynamicsColors.js";
 import { KNOB_DOT_RADIUS_PX, KNOB_HIT_RADIUS_PX, KNOB_TOUCH_DILATION_PX } from "../../FluidDynamicsConstants.js";
@@ -40,6 +41,7 @@ export function createKnobHitArea(
     cursor: "pointer",
     tagName: "div",
     focusable: true,
+    focusHighlight: Shape.circle(0, 0, KNOB_HIT_RADIUS_PX + 2),
     accessibleName,
     accessibleHelpText,
   });

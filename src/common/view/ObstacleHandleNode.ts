@@ -15,6 +15,7 @@
 
 import { DerivedProperty, Multilink, type NumberProperty } from "scenerystack/axon";
 import type { Vector2Property } from "scenerystack/dot";
+import { Shape } from "scenerystack/kite";
 import { type EmptySelfOptions, optionize } from "scenerystack/phet-core";
 import type { ModelViewTransform2 } from "scenerystack/phetcommon";
 import { Circle, type CircleOptions, DragListener, KeyboardDragListener } from "scenerystack/scenery";
@@ -63,6 +64,7 @@ export class ObstacleHandleNode extends Circle {
       // area for all three shapes: the plate is thinner and the airfoil longer,
       // but both fit inside it, and neither gains from a pixel-exact hit area.
       this.radius = Math.abs(modelViewTransform.modelToViewDeltaX(diameter / 2));
+      this.focusHighlight = Shape.circle(0, 0, this.radius + 4);
     });
 
     const dragListener = new DragListener({
