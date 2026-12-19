@@ -4,6 +4,65 @@
     "intro": "Intro",
     "lab": "Lab"
   },
+  "keyboardHelp": {
+    "fieldHeading": "Stir the Fluid",
+    "stir": "Stir the fluid (push it and add dye)",
+    "stirGently": "Stir gently",
+    "releaseDye": "Add dye without pushing",
+    "obstacleHeading": "Shape the Obstacle",
+    "resize": "Resize the obstacle",
+    "tilt": "Tilt the obstacle",
+    "stretchEllipse": "Stretch or round the ellipse",
+    "rotateEllipse": "Rotate the ellipse",
+    "airfoilThickness": "Change the airfoil thickness",
+    "smallerSteps": "Adjust in smaller steps",
+    "moveHeading": "Move the Obstacle and Tools",
+    "toolboxHeading": "Toolbox",
+    "toolTakeOut": "Take a tool out or put it back"
+  },
+  "controls": {
+    "flowSpeed": "Flow Speed",
+    "viscosity": "Viscosity",
+    "obstacleShape": "Obstacle",
+    "visualization": "Show",
+    "tracers": "Tracer Dots",
+    "speedValuePattern": "{{value}} m/s",
+    "viscosityValuePattern": "{{value}} m²/s",
+    "reynoldsPattern": "Re ≈ {{value}}",
+    "scaleBarPattern": "{{value}} m"
+  },
+  "shapes": {
+    "none": "None",
+    "cylinder": "Cylinder",
+    "plate": "Flat Plate",
+    "airfoil": "Airfoil",
+    "ellipse": "Ellipse"
+  },
+  "visualizations": {
+    "dye": "Dye",
+    "speed": "Speed",
+    "vorticity": "Vorticity",
+    "pressure": "Pressure"
+  },
+  "resolutions": {
+    "standard": "Standard",
+    "fine": "Fine",
+    "veryFine": "Very Fine",
+    "ultraFine": "Ultra Fine"
+  },
+  "regimes": {
+    "creeping": "Creeping flow",
+    "steadyWake": "Steady wake",
+    "vortexShedding": "Vortex shedding",
+    "turbulent": "Turbulent wake"
+  },
+  "webgpu": {
+    "unavailableTitle": "WebGPU is not available",
+    "noWebGPU": "This browser does not support WebGPU. Fluid Dynamics computes the flow on the graphics card, so it needs a recent version of Chrome, Edge, or Safari.",
+    "noAdapter": "No compatible graphics adapter was found, so the flow cannot be computed.",
+    "noDevice": "The graphics device could not be started, so the flow cannot be computed.",
+    "deviceLost": "The graphics device was lost. Reload the page to restart the simulation."
+  },
   "a11y": {
     "intro": {
       "screenSummary": {
@@ -68,65 +127,6 @@
         "turbulent": "the wake is turbulent"
       }
     }
-  },
-  "keyboardHelp": {
-    "fieldHeading": "Stir the Fluid",
-    "stir": "Stir the fluid (push it and add dye)",
-    "stirGently": "Stir gently",
-    "releaseDye": "Add dye without pushing",
-    "obstacleHeading": "Shape the Obstacle",
-    "resize": "Resize the obstacle",
-    "tilt": "Tilt the obstacle",
-    "stretchEllipse": "Stretch or round the ellipse",
-    "rotateEllipse": "Rotate the ellipse",
-    "airfoilThickness": "Change the airfoil thickness",
-    "smallerSteps": "Adjust in smaller steps",
-    "moveHeading": "Move the Obstacle and Tools",
-    "toolboxHeading": "Toolbox",
-    "toolTakeOut": "Take a tool out or put it back"
-  },
-  "controls": {
-    "flowSpeed": "Flow Speed",
-    "viscosity": "Viscosity",
-    "obstacleShape": "Obstacle",
-    "visualization": "Show",
-    "tracers": "Tracer Dots",
-    "speedValuePattern": "{{value}} m/s",
-    "viscosityValuePattern": "{{value}} m²/s",
-    "reynoldsPattern": "Re ≈ {{value}}",
-    "scaleBarPattern": "{{value}} m"
-  },
-  "shapes": {
-    "none": "None",
-    "cylinder": "Cylinder",
-    "plate": "Flat Plate",
-    "airfoil": "Airfoil",
-    "ellipse": "Ellipse"
-  },
-  "visualizations": {
-    "dye": "Dye",
-    "speed": "Speed",
-    "vorticity": "Vorticity",
-    "pressure": "Pressure"
-  },
-  "resolutions": {
-    "standard": "Standard",
-    "fine": "Fine",
-    "veryFine": "Very Fine",
-    "ultraFine": "Ultra Fine"
-  },
-  "regimes": {
-    "creeping": "Creeping flow",
-    "steadyWake": "Steady wake",
-    "vortexShedding": "Vortex shedding",
-    "turbulent": "Turbulent wake"
-  },
-  "webgpu": {
-    "unavailableTitle": "WebGPU is not available",
-    "noWebGPU": "This browser does not support WebGPU. Fluid Dynamics computes the flow on the graphics card, so it needs a recent version of Chrome, Edge, or Safari.",
-    "noAdapter": "No compatible graphics adapter was found, so the flow cannot be computed.",
-    "noDevice": "The graphics device could not be started, so the flow cannot be computed.",
-    "deviceLost": "The graphics device was lost. Reload the page to restart the simulation."
   },
   "preferences": {
     "title": "Simulation",

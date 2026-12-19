@@ -4,6 +4,65 @@
     "intro": "Intro",
     "lab": "Labo"
   },
+  "keyboardHelp": {
+    "fieldHeading": "Remuer le fluide",
+    "stir": "Remuer le fluide (le pousser et ajouter du colorant)",
+    "stirGently": "Remuer doucement",
+    "releaseDye": "Ajouter du colorant sans pousser",
+    "obstacleHeading": "Modeler l'obstacle",
+    "resize": "Redimensionner l'obstacle",
+    "tilt": "Incliner l'obstacle",
+    "stretchEllipse": "Étirer ou arrondir l'ellipse",
+    "rotateEllipse": "Faire pivoter l'ellipse",
+    "airfoilThickness": "Modifier l'épaisseur du profil",
+    "smallerSteps": "Ajuster par pas plus fins",
+    "moveHeading": "Déplacer l'obstacle et les outils",
+    "toolboxHeading": "Boîte à outils",
+    "toolTakeOut": "Sortir un outil ou le ranger"
+  },
+  "controls": {
+    "flowSpeed": "Vitesse d'écoulement",
+    "viscosity": "Viscosité",
+    "obstacleShape": "Obstacle",
+    "visualization": "Afficher",
+    "tracers": "Points traceurs",
+    "speedValuePattern": "{{value}} m/s",
+    "viscosityValuePattern": "{{value}} m²/s",
+    "reynoldsPattern": "Re ≈ {{value}}",
+    "scaleBarPattern": "{{value}} m"
+  },
+  "shapes": {
+    "none": "Aucun",
+    "cylinder": "Cylindre",
+    "plate": "Plaque plane",
+    "airfoil": "Profil d'aile",
+    "ellipse": "Ellipse"
+  },
+  "visualizations": {
+    "dye": "Colorant",
+    "speed": "Vitesse",
+    "vorticity": "Vorticité",
+    "pressure": "Pression"
+  },
+  "resolutions": {
+    "standard": "Standard",
+    "fine": "Fine",
+    "veryFine": "Très fine",
+    "ultraFine": "Ultra fine"
+  },
+  "regimes": {
+    "creeping": "Écoulement rampant",
+    "steadyWake": "Sillage stationnaire",
+    "vortexShedding": "Détachement tourbillonnaire",
+    "turbulent": "Sillage turbulent"
+  },
+  "webgpu": {
+    "unavailableTitle": "WebGPU n'est pas disponible",
+    "noWebGPU": "Ce navigateur ne prend pas en charge WebGPU. Fluid Dynamics calcule l'écoulement sur la carte graphique et nécessite donc une version récente de Chrome, Edge ou Safari.",
+    "noAdapter": "Aucune carte graphique compatible n'a été trouvée : l'écoulement ne peut pas être calculé.",
+    "noDevice": "Le périphérique graphique n'a pas pu démarrer : l'écoulement ne peut pas être calculé.",
+    "deviceLost": "Le périphérique graphique a été perdu. Rechargez la page pour redémarrer la simulation."
+  },
   "a11y": {
     "intro": {
       "screenSummary": {
@@ -68,65 +127,6 @@
         "turbulent": "le sillage est turbulent"
       }
     }
-  },
-  "keyboardHelp": {
-    "fieldHeading": "Remuer le fluide",
-    "stir": "Remuer le fluide (le pousser et ajouter du colorant)",
-    "stirGently": "Remuer doucement",
-    "releaseDye": "Ajouter du colorant sans pousser",
-    "obstacleHeading": "Modeler l'obstacle",
-    "resize": "Redimensionner l'obstacle",
-    "tilt": "Incliner l'obstacle",
-    "stretchEllipse": "Étirer ou arrondir l'ellipse",
-    "rotateEllipse": "Faire pivoter l'ellipse",
-    "airfoilThickness": "Modifier l'épaisseur du profil",
-    "smallerSteps": "Ajuster par pas plus fins",
-    "moveHeading": "Déplacer l'obstacle et les outils",
-    "toolboxHeading": "Boîte à outils",
-    "toolTakeOut": "Sortir un outil ou le ranger"
-  },
-  "controls": {
-    "flowSpeed": "Vitesse d'écoulement",
-    "viscosity": "Viscosité",
-    "obstacleShape": "Obstacle",
-    "visualization": "Afficher",
-    "tracers": "Points traceurs",
-    "speedValuePattern": "{{value}} m/s",
-    "viscosityValuePattern": "{{value}} m²/s",
-    "reynoldsPattern": "Re ≈ {{value}}",
-    "scaleBarPattern": "{{value}} m"
-  },
-  "shapes": {
-    "none": "Aucun",
-    "cylinder": "Cylindre",
-    "plate": "Plaque plane",
-    "airfoil": "Profil d'aile",
-    "ellipse": "Ellipse"
-  },
-  "visualizations": {
-    "dye": "Colorant",
-    "speed": "Vitesse",
-    "vorticity": "Vorticité",
-    "pressure": "Pression"
-  },
-  "resolutions": {
-    "standard": "Standard",
-    "fine": "Fine",
-    "veryFine": "Très fine",
-    "ultraFine": "Ultra fine"
-  },
-  "regimes": {
-    "creeping": "Écoulement rampant",
-    "steadyWake": "Sillage stationnaire",
-    "vortexShedding": "Détachement tourbillonnaire",
-    "turbulent": "Sillage turbulent"
-  },
-  "webgpu": {
-    "unavailableTitle": "WebGPU n'est pas disponible",
-    "noWebGPU": "Ce navigateur ne prend pas en charge WebGPU. Fluid Dynamics calcule l'écoulement sur la carte graphique et nécessite donc une version récente de Chrome, Edge ou Safari.",
-    "noAdapter": "Aucune carte graphique compatible n'a été trouvée : l'écoulement ne peut pas être calculé.",
-    "noDevice": "Le périphérique graphique n'a pas pu démarrer : l'écoulement ne peut pas être calculé.",
-    "deviceLost": "Le périphérique graphique a été perdu. Rechargez la page pour redémarrer la simulation."
   },
   "preferences": {
     "title": "Simulation",
