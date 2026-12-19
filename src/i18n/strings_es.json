@@ -4,6 +4,65 @@
     "intro": "Introducción",
     "lab": "Laboratorio"
   },
+  "keyboardHelp": {
+    "fieldHeading": "Remover el fluido",
+    "stir": "Remover el fluido (empujarlo y añadir colorante)",
+    "stirGently": "Remover suavemente",
+    "releaseDye": "Añadir colorante sin empujar",
+    "obstacleHeading": "Dar forma al obstáculo",
+    "resize": "Redimensionar el obstáculo",
+    "tilt": "Inclinar el obstáculo",
+    "stretchEllipse": "Estirar o redondear la elipse",
+    "rotateEllipse": "Rotar la elipse",
+    "airfoilThickness": "Cambiar el grosor del perfil",
+    "smallerSteps": "Ajustar en pasos más pequeños",
+    "moveHeading": "Mover el obstáculo y las herramientas",
+    "toolboxHeading": "Caja de herramientas",
+    "toolTakeOut": "Sacar una herramienta o guardarla"
+  },
+  "controls": {
+    "flowSpeed": "Velocidad del flujo",
+    "viscosity": "Viscosidad",
+    "obstacleShape": "Obstáculo",
+    "visualization": "Mostrar",
+    "tracers": "Puntos trazadores",
+    "speedValuePattern": "{{value}} m/s",
+    "viscosityValuePattern": "{{value}} m²/s",
+    "reynoldsPattern": "Re ≈ {{value}}",
+    "scaleBarPattern": "{{value}} m"
+  },
+  "shapes": {
+    "none": "Ninguno",
+    "cylinder": "Cilindro",
+    "plate": "Placa plana",
+    "airfoil": "Perfil alar",
+    "ellipse": "Elipse"
+  },
+  "visualizations": {
+    "dye": "Colorante",
+    "speed": "Rapidez",
+    "vorticity": "Vorticidad",
+    "pressure": "Presión"
+  },
+  "resolutions": {
+    "standard": "Estándar",
+    "fine": "Fina",
+    "veryFine": "Muy fina",
+    "ultraFine": "Ultrafina"
+  },
+  "regimes": {
+    "creeping": "Flujo reptante",
+    "steadyWake": "Estela estacionaria",
+    "vortexShedding": "Desprendimiento de vórtices",
+    "turbulent": "Estela turbulenta"
+  },
+  "webgpu": {
+    "unavailableTitle": "WebGPU no está disponible",
+    "noWebGPU": "Este navegador no admite WebGPU. Fluid Dynamics calcula el flujo en la tarjeta gráfica, por lo que necesita una versión reciente de Chrome, Edge o Safari.",
+    "noAdapter": "No se encontró ningún adaptador gráfico compatible, así que no se puede calcular el flujo.",
+    "noDevice": "No se pudo iniciar el dispositivo gráfico, así que no se puede calcular el flujo.",
+    "deviceLost": "Se perdió el dispositivo gráfico. Recarga la página para reiniciar la simulación."
+  },
   "a11y": {
     "intro": {
       "screenSummary": {
@@ -68,65 +127,6 @@
         "turbulent": "la estela es turbulenta"
       }
     }
-  },
-  "keyboardHelp": {
-    "fieldHeading": "Remover el fluido",
-    "stir": "Remover el fluido (empujarlo y añadir colorante)",
-    "stirGently": "Remover suavemente",
-    "releaseDye": "Añadir colorante sin empujar",
-    "obstacleHeading": "Dar forma al obstáculo",
-    "resize": "Redimensionar el obstáculo",
-    "tilt": "Inclinar el obstáculo",
-    "stretchEllipse": "Estirar o redondear la elipse",
-    "rotateEllipse": "Rotar la elipse",
-    "airfoilThickness": "Cambiar el grosor del perfil",
-    "smallerSteps": "Ajustar en pasos más pequeños",
-    "moveHeading": "Mover el obstáculo y las herramientas",
-    "toolboxHeading": "Caja de herramientas",
-    "toolTakeOut": "Sacar una herramienta o guardarla"
-  },
-  "controls": {
-    "flowSpeed": "Velocidad del flujo",
-    "viscosity": "Viscosidad",
-    "obstacleShape": "Obstáculo",
-    "visualization": "Mostrar",
-    "tracers": "Puntos trazadores",
-    "speedValuePattern": "{{value}} m/s",
-    "viscosityValuePattern": "{{value}} m²/s",
-    "reynoldsPattern": "Re ≈ {{value}}",
-    "scaleBarPattern": "{{value}} m"
-  },
-  "shapes": {
-    "none": "Ninguno",
-    "cylinder": "Cilindro",
-    "plate": "Placa plana",
-    "airfoil": "Perfil alar",
-    "ellipse": "Elipse"
-  },
-  "visualizations": {
-    "dye": "Colorante",
-    "speed": "Rapidez",
-    "vorticity": "Vorticidad",
-    "pressure": "Presión"
-  },
-  "resolutions": {
-    "standard": "Estándar",
-    "fine": "Fina",
-    "veryFine": "Muy fina",
-    "ultraFine": "Ultrafina"
-  },
-  "regimes": {
-    "creeping": "Flujo reptante",
-    "steadyWake": "Estela estacionaria",
-    "vortexShedding": "Desprendimiento de vórtices",
-    "turbulent": "Estela turbulenta"
-  },
-  "webgpu": {
-    "unavailableTitle": "WebGPU no está disponible",
-    "noWebGPU": "Este navegador no admite WebGPU. Fluid Dynamics calcula el flujo en la tarjeta gráfica, por lo que necesita una versión reciente de Chrome, Edge o Safari.",
-    "noAdapter": "No se encontró ningún adaptador gráfico compatible, así que no se puede calcular el flujo.",
-    "noDevice": "No se pudo iniciar el dispositivo gráfico, así que no se puede calcular el flujo.",
-    "deviceLost": "Se perdió el dispositivo gráfico. Recarga la página para reiniciar la simulación."
   },
   "preferences": {
     "title": "Simulación",
