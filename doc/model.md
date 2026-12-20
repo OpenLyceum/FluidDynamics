@@ -1,5 +1,9 @@
 # Fluid Dynamics — Model
 
+Educator-facing guide to the 2D incompressible Navier–Stokes model, operator-split solver and flow
+regimes. WebGPU architecture and implementation choices are in
+[implementation-notes.md](./implementation-notes.md).
+
 ## Overview
 
 An incompressible viscous fluid flows left to right through a two-dimensional

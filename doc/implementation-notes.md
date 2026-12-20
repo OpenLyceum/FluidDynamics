@@ -64,7 +64,9 @@ src/
 button calls `timer.advance(dt * timer.speedMultiplier)` so the clock advances
 alongside the solver.
 
-## Where the solver lives, and why it is not in the model
+## Key design decisions
+
+### Where the solver lives, and why it is not in the model
 
 Fleet convention is *"the view never integrates physics; the model never imports
 scenery."* This sim keeps the second half exactly and bends the first, which is a
