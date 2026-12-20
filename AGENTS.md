@@ -95,6 +95,7 @@ group, never a literal. New strings must be added to **all three** locale files;
 ## Compliance carve-outs
 
 - `memory-leak:ToolboxPanel`: SceneryStack 3.0 `MeasuringTapeNode.dispose()` leaves its drag listeners (on `hotkeyManager`/`globalKeyStateTracker`) and `measuredDistanceProperty` alive, so the panel can't be collected; wait for the upstream fix rather than patching the library component here.
+- `knip.json`: `tests/harness/advection.ts` is an entry because only `tests/harness/engine.html` imports it (for `tests/browser/engine.spec.ts`), and Knip does not follow HTML imports.
 
 **The solver lives under `src/common/gpu/`, not `src/common/model/`.** Fleet
 convention says the view never integrates physics, but there is no CPU-side fluid
