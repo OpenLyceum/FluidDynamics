@@ -42,13 +42,14 @@
  * returns both tools to the toolbox without any view-side reset code.
  */
 
-import { Property } from "scenerystack/axon";
-import { type Bounds2, Vector2 } from "scenerystack/dot";
+import { DerivedProperty, Property } from "scenerystack/axon";
+import { type Bounds2, toFixed, Vector2 } from "scenerystack/dot";
 import { Shape } from "scenerystack/kite";
-import type { ModelViewTransform2 } from "scenerystack/phetcommon";
+import { type ModelViewTransform2, StringUtils } from "scenerystack/phetcommon";
 import {
   FocusManager,
   HBox,
+  Image,
   Node,
   Path,
   PressListener,
@@ -67,6 +68,7 @@ import {
   RULER_POSITION_DEFAULT,
   RULER_TAKEOUT_GRAB_FRACTION,
   TAPE_BASE_DEFAULT,
+  TAPE_READOUT_DECIMALS,
   TAPE_TAKEOUT_OFFSET_PX,
   TAPE_TAKEOUT_SPAN_M,
   TAPE_TIP_DEFAULT,
@@ -166,20 +168,22 @@ export class ToolboxPanel extends FluidDynamicsPanel {
     // centimetre precision, which is what the ruler's ticks show.
     this.tapeUnitsProperty = new Property<MeasuringTapeUnits>({ name: "m", multiplier: 1 });
 
-    // The tape brings its own pointer + keyboard dragging and its own
-    // parallel-DOM labels for the base and the tip, so all this class adds is
-    // where it may go and what happens when a drag of it ends over the toolbox.
+    // The tape brings its own pointer + keyboard dragging, so all this class adds
+    // is where it may go, what happens when a drag of it ends over the toolbox,
+    // and what a screen reader is told (describeTape).
     this.measuringTapeNode = new MeasuringTapeNode(this.tapeUnitsProperty, {
       basePositionProperty: model.tapeBasePositionProperty,
       tipPositionProperty: model.tapeTipPositionProperty,
       modelViewTransform,
       dragBounds: this.tapeDragBounds,
-      significantFigures: 2,
+      significantFigures: TAPE_READOUT_DECIMALS,
       // Only the base can put the tape away. The tip is how the learner reaches
       // out to what they are measuring, and something worth measuring can sit
       // over the toolbox — a tip dropped there must not vanish the whole tape.
       baseDragEnded: () => this.endTapeDrag(),
     });
+
+    const disposeTapeDescription = this.describeTape();
 
     this.rulerNode = new FluidRulerNode(model.rulerPositionProperty, modelViewTransform, screenViewBounds, {
       onDragEnded: () => this.endRulerDrag(),
@@ -225,8 +229,62 @@ export class ToolboxPanel extends FluidDynamicsPanel {
       this.rulerNode.dispose();
       // SceneryStack's MeasuringTapeNode.dispose() leaves its drag listeners and
       // measuredDistanceProperty registered; that leak is upstream (see AGENTS.md).
+      disposeTapeDescription();
       this.measuringTapeNode.dispose();
       this.tapeUnitsProperty.dispose();
+    };
+  }
+
+  /**
+   * Gives the tape's two ends localized names, keeps its reading beside the tip
+   * as help text, and announces the reading when either end is let go. Without
+   * this a tape measures nothing for a screen-reader user: SceneryStack's labels
+   * are English only, and its readout is drawn, not spoken.
+   *
+   * Returns the closure that releases the subscriptions.
+   */
+  private describeTape(): () => void {
+    const a11y = StringManager.getInstance().getFluidA11yStrings();
+    const tape = this.measuringTapeNode;
+
+    // The ends are private to MeasuringTapeNode. They are its two "application"
+    // elements, and only the base is drawn as an Image.
+    const ends = tape.getSubtreeNodes().filter((node) => node.ariaRole === "application");
+    const base = ends.find((node) => node instanceof Image);
+    const tip = ends.find((node) => !(node instanceof Image));
+    for (const [end, nameProperty] of [
+      [base, a11y.tapeBaseNameStringProperty],
+      [tip, a11y.tapeTipNameStringProperty],
+    ] as const) {
+      if (end) {
+        end.innerContent = nameProperty;
+        end.ariaLabel = nameProperty;
+      }
+    }
+
+    const readingProperty = new DerivedProperty(
+      [tape.measuredDistanceProperty, a11y.tapeLengthPatternStringProperty],
+      (distance, pattern) => StringUtils.fillIn(pattern, { value: toFixed(distance, TAPE_READOUT_DECIMALS) }),
+    );
+    if (tip) {
+      tip.accessibleHelpText = readingProperty;
+    }
+
+    const announceOnRelease = (isHeld: boolean): void => {
+      if (!isHeld && tape.visible) {
+        tape.addAccessibleResponse(readingProperty.value);
+      }
+    };
+    tape.isBaseUserControlledProperty.lazyLink(announceOnRelease);
+    tape.isTipUserControlledProperty.lazyLink(announceOnRelease);
+
+    return () => {
+      tape.isTipUserControlledProperty.unlink(announceOnRelease);
+      tape.isBaseUserControlledProperty.unlink(announceOnRelease);
+      if (tip) {
+        tip.accessibleHelpText = null;
+      }
+      readingProperty.dispose();
     };
   }
 

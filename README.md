@@ -20,7 +20,7 @@ shown beneath the field.
 - **Intro** — a fixed cylinder and one control: flow speed.
 - **Lab** — viscosity, obstacle size, shape (cylinder, flat plate, airfoil) and
   position, and four views of the field (dye, speed, vorticity, pressure).
-  Vortex detail, dye fade and grid resolution live in Preferences → Simulation.
+  Vortex detail, dye persistence and grid resolution live in Preferences → Simulation.
   Drag anywhere in the channel to push the fluid and add dye, or focus the channel
   and stir with the arrow keys (Space or Enter adds dye without pushing).
 

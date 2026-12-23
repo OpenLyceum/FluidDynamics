@@ -26,6 +26,7 @@ import {
 import { StringManager } from "../../i18n/StringManager.js";
 import { FluidDynamicsPanel } from "../FluidDynamicsPanel.js";
 import type { GpuUnavailableReason } from "../gpu/webgpuSupport.js";
+import { getGpuUnavailableMessages } from "./gpuUnavailableMessages.js";
 
 /** Spacing and margins of the "WebGPU unavailable" message panel, px. */
 const MESSAGE_SPACING = 10;
@@ -48,34 +49,15 @@ export class WebGPUUnavailableNode extends Node {
     providedOptions?: WebGPUUnavailableNodeOptions,
   ) {
     const webgpuStrings = StringManager.getInstance().getWebGPUStrings();
+    const messages = getGpuUnavailableMessages();
 
     // Resolve the reason code to a localized message. deriveAny is used rather
     // than the typed DerivedProperty overloads because the dependency list is
     // "the reason plus every message", and only one message is read per update.
-    const messageProperty = DerivedProperty.deriveAny(
-      [
-        reasonProperty,
-        webgpuStrings.noWebGPUStringProperty,
-        webgpuStrings.noAdapterStringProperty,
-        webgpuStrings.noDeviceStringProperty,
-        webgpuStrings.deviceLostStringProperty,
-      ],
-      () => {
-        const reason: GpuUnavailableReason | null = reasonProperty.value;
-        switch (reason) {
-          case "noWebGPU":
-            return webgpuStrings.noWebGPUStringProperty.value;
-          case "noAdapter":
-            return webgpuStrings.noAdapterStringProperty.value;
-          case "noDevice":
-            return webgpuStrings.noDeviceStringProperty.value;
-          case "deviceLost":
-            return webgpuStrings.deviceLostStringProperty.value;
-          case null:
-            return "";
-        }
-      },
-    );
+    const messageProperty = DerivedProperty.deriveAny([reasonProperty, ...Object.values(messages)], () => {
+      const reason = reasonProperty.value;
+      return reason === null ? "" : messages[reason].value;
+    });
 
     const titleText = new Text(webgpuStrings.unavailableTitleStringProperty, {
       font: new PhetFont({ size: WEBGPU_TITLE_FONT_SIZE, weight: "bold" }),

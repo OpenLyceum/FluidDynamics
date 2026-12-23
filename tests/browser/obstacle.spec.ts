@@ -1,5 +1,6 @@
 /** The Lab's obstacle controls must disappear with the obstacle itself. */
 import { expect, test } from "@playwright/test";
+import { openPausedScreen } from "./pausedSim.js";
 
 test("no obstacle removes its handle from keyboard interaction and restores it when selected again", async ({
   page,
@@ -11,30 +12,7 @@ test("no obstacle removes its handle from keyboard interaction and restores it w
       errors.push(message.text());
     }
   });
-  // Freeze before the first animation frame, so a software adapter does not
-  // accumulate solver work while this test exercises keyboard controls.
-  await page.route("**/src/lab/model/LabModel.ts", async (route) => {
-    const response = await route.fetch();
-    const source = await response.text();
-    expect(source).toContain("initiallyPlaying: true");
-    await route.fulfill({
-      response,
-      body: source.replace("initiallyPlaying: true", "initiallyPlaying: false"),
-    });
-  });
-  // Like the engine harness, exercise WebGPU without canvas presentation:
-  // headless Chromium under WSL2 loses the device when a canvas is presented.
-  // The response override changes only presentation, leaving the real view,
-  // solver and input handling in place.
-  await page.route("**/src/common/gpu/WebGPUFluidEngine.ts", async (route) => {
-    const response = await route.fetch();
-    const source = await response.text();
-    expect(source).toContain("options?.presentToCanvas ?? true");
-    await route.fulfill({ response, body: source.replace("options?.presentToCanvas ?? true", "false") });
-  });
-  await page.goto("/?screens=2");
-  await page.waitForSelector("#sim");
-  const hasAdapter = await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()));
+  const hasAdapter = await openPausedScreen(page, "lab");
   test.skip(!hasAdapter, "no WebGPU adapter available");
 
   const handle = page.locator('div[tabindex="0"]').filter({ hasText: /^Obstacle position$/ });

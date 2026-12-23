@@ -15,7 +15,7 @@
  * as fast.
  */
 
-import { Multilink, type TReadOnlyProperty } from "scenerystack/axon";
+import { Multilink, type Property, type TReadOnlyProperty } from "scenerystack/axon";
 import { optionize } from "scenerystack/phet-core";
 import { Node } from "scenerystack/scenery";
 import { ResetAllButton, TimeControlNode } from "scenerystack/scenery-phet";
@@ -68,6 +68,7 @@ export class FluidScreenView extends ScreenView {
     model: FluidModel,
     timer: TimeModel,
     fluidDescriptionProperty: TReadOnlyProperty<string>,
+    gpuUnavailableReasonProperty: Property<GpuUnavailableReason | null>,
     providedOptions: FluidScreenViewOptions,
   ) {
     const options = optionize<FluidScreenViewOptions, SelfOptions, ScreenViewOptions>()(
@@ -86,6 +87,7 @@ export class FluidScreenView extends ScreenView {
       model,
       timer.isPlayingProperty,
       timer.timeSpeedProperty,
+      gpuUnavailableReasonProperty,
       FIELD_VIEW_BOUNDS,
       {
         accessibleParagraph: fluidDescriptionProperty,
@@ -104,12 +106,13 @@ export class FluidScreenView extends ScreenView {
 
     // The shaping handles, above the translation handle so their knobs win the
     // hit test where they overlap it. Every shape offers the leading-edge
-    // knob; the foci and thickness knobs belong to one shape each and spend
+    // knob; the ellipse and thickness knobs belong to one shape each and spend
     // the rest of their time hidden.
     const sizeAngleHandle = new ObstacleSizeAngleHandleNode(
       model.obstacleCenterProperty,
       model.obstacleDiameterProperty,
       model.angleOfAttackProperty,
+      model.obstacleShapeProperty,
       this.fluidFieldNode.modelViewTransform,
     );
     const fociHandle = new ObstacleFociHandleNode(
@@ -138,11 +141,13 @@ export class FluidScreenView extends ScreenView {
     // Also gated on the field being renderable at all. Without a device there is
     // no body on screen to grab, so a visible handle is a control over nothing —
     // and worse for a keyboard user, who would tab through four of them and hear
-    // four names for an obstacle that is not there.
-    const gpuReasonProperty = this.fluidFieldNode.gpuUnavailableReasonProperty;
+    // four names for an obstacle that is not there. The same goes for the field
+    // itself: hiding it takes its focus stop, its stirring instructions and its
+    // description of a flow that is not being computed out of the parallel DOM.
     const shapeListener = (shape: ObstacleShape, reason: GpuUnavailableReason | null): void => {
       const hasField = reason === null;
       const wanted: readonly [Node, boolean][] = [
+        [this.fluidFieldNode, hasField],
         [obstacleHandle, hasField && shape !== "none"],
         [sizeAngleHandle, hasField && shape !== "none"],
         [fociHandle, hasField && shape === "ellipse"],
@@ -159,9 +164,12 @@ export class FluidScreenView extends ScreenView {
         handle.visible = visible;
       }
     };
-    const shapeMultilink = Multilink.multilink([model.obstacleShapeProperty, gpuReasonProperty], shapeListener);
+    const shapeMultilink = Multilink.multilink(
+      [model.obstacleShapeProperty, gpuUnavailableReasonProperty],
+      shapeListener,
+    );
 
-    this.addChild(new WebGPUUnavailableNode(gpuReasonProperty, FIELD_VIEW_BOUNDS));
+    this.addChild(new WebGPUUnavailableNode(gpuUnavailableReasonProperty, FIELD_VIEW_BOUNDS));
 
     // ── Reynolds number and regime ────────────────────────────────────────────
     const readout = new FlowReadoutNode(model, {
@@ -309,6 +317,7 @@ export class FluidScreenView extends ScreenView {
       // leaving it alive keeps the model reachable from a page-lifetime
       // singleton. The subclasses have no dispose() of their own to do it in.
       fluidDescriptionProperty.dispose();
+      gpuUnavailableReasonProperty.dispose();
     });
   }
 

@@ -9,8 +9,10 @@
  * viscosity — so that combination is shown next to the flow it produces, and
  * named.
  *
- * The regime label doubles as the accessible description of the field, which is
- * the only way a screen-reader user learns what the dye is doing.
+ * The regime is named only for a round body, the one the thresholds are for; any
+ * other body shows Re alone. With no body there is no Re either, and the label
+ * says the flow is uniform. fluidDescription.ts makes the same distinctions for
+ * screen readers.
  */
 
 import { DerivedProperty, type TReadOnlyProperty } from "scenerystack/axon";
@@ -38,15 +40,19 @@ export class FlowReadoutNode extends HBox {
       (reynolds, pattern) => StringUtils.fillIn(pattern, { value: formatReynolds(reynolds) }),
     );
 
-    const regimeStringProperty = createRegimeStringProperty(model.flowRegimeProperty);
+    const regimeStringProperty = createRegimeStringProperty(model);
+    const hasObstacleProperty = DerivedProperty.valueNotEqualsConstant(model.obstacleShapeProperty, "none");
+    const hasRegimeProperty = new DerivedProperty([regimeStringProperty], (regime) => regime.length > 0);
 
     const reynoldsText = new Text(reynoldsStringProperty, {
       font: new PhetFont({ size: READOUT_FONT_SIZE, weight: "bold" }),
       fill: FluidDynamicsColors.textColorProperty,
+      visibleProperty: hasObstacleProperty,
     });
     const regimeText = new Text(regimeStringProperty, {
       font: new PhetFont(READOUT_FONT_SIZE),
       fill: FluidDynamicsColors.accentColorProperty,
+      visibleProperty: hasRegimeProperty,
     });
 
     const options = optionize<FlowReadoutNodeOptions, EmptySelfOptions, HBoxOptions>()(
@@ -58,6 +64,8 @@ export class FlowReadoutNode extends HBox {
     this.disposeFlowReadoutNode = () => {
       regimeText.dispose();
       reynoldsText.dispose();
+      hasRegimeProperty.dispose();
+      hasObstacleProperty.dispose();
       regimeStringProperty.dispose();
       reynoldsStringProperty.dispose();
     };
@@ -70,9 +78,10 @@ export class FlowReadoutNode extends HBox {
 }
 
 /**
- * The localized name of the current regime.
+ * The localized name of the current regime: empty where none can be named, and
+ * "uniform flow" where there is no body.
  */
-function createRegimeStringProperty(flowRegimeProperty: TReadOnlyProperty<FlowRegime>): TReadOnlyProperty<string> {
+function createRegimeStringProperty(model: FluidModel): TReadOnlyProperty<string> {
   const regimes = StringManager.getInstance().getFluidStrings().regimes;
 
   // Written out rather than looked up by key, so a new regime fails to compile
@@ -86,13 +95,21 @@ function createRegimeStringProperty(flowRegimeProperty: TReadOnlyProperty<FlowRe
 
   return DerivedProperty.deriveAny(
     [
-      flowRegimeProperty,
+      model.obstacleShapeProperty,
+      model.flowRegimeProperty,
+      regimes.uniformStringProperty,
       regimes.creepingStringProperty,
       regimes.steadyWakeStringProperty,
       regimes.vortexSheddingStringProperty,
       regimes.turbulentStringProperty,
     ],
-    () => labels[flowRegimeProperty.value].value,
+    () => {
+      if (model.obstacleShapeProperty.value === "none") {
+        return regimes.uniformStringProperty.value;
+      }
+      const regime = model.flowRegimeProperty.value;
+      return regime === null ? "" : labels[regime].value;
+    },
   );
 }
 

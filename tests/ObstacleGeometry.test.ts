@@ -3,7 +3,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { maxFocalRadius, nacaHalfThickness, wrapAngleOfAttackDeg } from "../src/common/model/ObstacleGeometry.js";
+import {
+  constrainAngleOfAttackDeg,
+  ellipseMinorSemiAxis,
+  focalRadiusForMinorSemiAxis,
+  maxFocalRadius,
+  nacaHalfThickness,
+  wrapAngleOfAttackDeg,
+} from "../src/common/model/ObstacleGeometry.js";
 import {
   ANGLE_OF_ATTACK_RANGE,
   OBSTACLE_DIAMETER_RANGE,
@@ -30,6 +37,49 @@ describe("wrapAngleOfAttackDeg", () => {
       // The wrapped angle differs from the original by a whole half-turn, so
       // it describes the same chord.
       expect(Math.abs(wrapped - angle) % 180, `α=${angle}°`).toBe(0);
+    }
+  });
+});
+
+describe("constrainAngleOfAttackDeg", () => {
+  it("folds the symmetric bodies through broadside", () => {
+    expect(constrainAngleOfAttackDeg("plate", 95, 90)).toBe(-85);
+    expect(constrainAngleOfAttackDeg("ellipse", -95, -90)).toBe(85);
+  });
+
+  it("stops the airfoil at broadside instead of flipping it end for end", () => {
+    expect(constrainAngleOfAttackDeg("airfoil", 91, 90)).toBe(90);
+    expect(constrainAngleOfAttackDeg("airfoil", -91, -90)).toBe(-90);
+    expect(constrainAngleOfAttackDeg("airfoil", 45, 40)).toBe(45);
+  });
+
+  it("holds the airfoil at the end it reached while the pointer keeps going round", () => {
+    // The pointer's angle may come in a whole turn off; the end nearest the
+    // airfoil's current pose wins until the pointer is past the opposite side.
+    for (const pointer of [100, 180, 260]) {
+      expect(constrainAngleOfAttackDeg("airfoil", pointer, 90), `${pointer}`).toBe(90);
+      expect(constrainAngleOfAttackDeg("airfoil", pointer - 360, 90), `${pointer} − 360`).toBe(90);
+      expect(constrainAngleOfAttackDeg("airfoil", -pointer, -90), `−${pointer}`).toBe(-90);
+    }
+  });
+});
+
+describe("ellipse axes", () => {
+  it("converts between the focal separation and the short half-axis both ways", () => {
+    const diameter = 0.2;
+    expect(ellipseMinorSemiAxis(diameter, 0)).toBeCloseTo(0.1, 12);
+    for (const focal of [0.02, 0.05, 0.09]) {
+      const b = ellipseMinorSemiAxis(diameter, focal);
+      expect(focalRadiusForMinorSemiAxis(diameter, b, OBSTACLE_FOCAL_MAX_FRACTION)).toBeCloseTo(focal, 12);
+    }
+  });
+
+  it("stops at a circle and at the slimmest ellipse the model allows", () => {
+    expect(focalRadiusForMinorSemiAxis(0.2, 0.3, OBSTACLE_FOCAL_MAX_FRACTION)).toBe(0);
+    for (const b of [0, -0.05]) {
+      expect(focalRadiusForMinorSemiAxis(0.2, b, OBSTACLE_FOCAL_MAX_FRACTION)).toBe(
+        maxFocalRadius(0.2, OBSTACLE_FOCAL_MAX_FRACTION),
+      );
     }
   });
 });

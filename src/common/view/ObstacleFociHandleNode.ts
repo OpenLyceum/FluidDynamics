@@ -1,14 +1,15 @@
 /**
  * ObstacleFociHandleNode.ts
  *
- * The ellipse's two focal points, each a draggable knob.
+ * The two knobs that flatten the ellipse, one off each end of its short axis.
  *
- * The model stores the ellipse exactly as the foci define it: the focal
- * half-separation c (0 collapses the body to a disk — both knobs then sit on
- * the centre, and pulling either one outward is what stretches the disk into
- * an ellipse) and the angle of attack, which is the direction of the line
- * through the foci, i.e. the major axis. The two knobs mirror each other,
- * because an ellipse's foci are always symmetric about its centre.
+ * The model stores the ellipse as its foci define it: the focal half-separation
+ * c, where 0 is a disk, and the angle of attack, which is the direction of the
+ * line through the foci. The knobs do not sit on the foci themselves, though. On
+ * a disk both foci are at the centre, which is where a press has to move the
+ * body, and on the rest of the long axis they would cover the size knob. So the
+ * learner pushes the ellipse's flat sides in and out instead, which sets the
+ * short half-axis b, and c follows from it. The two knobs mirror each other.
  *
  * Shown on the Lab screen only, while the shape is the ellipse.
  */
@@ -20,12 +21,19 @@ import { type Circle, DragListener, Node } from "scenerystack/scenery";
 import {
   ANGLE_KEYBOARD_STEP_DEG,
   FOCAL_KEYBOARD_STEP_M,
+  KNOB_STANDOFF_PX,
   OBSTACLE_FOCAL_MAX_FRACTION,
 } from "../../FluidDynamicsConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
-import { maxFocalRadius, wrapAngleOfAttackDeg } from "../model/ObstacleGeometry.js";
+import { type PolarDrag, polarDragAt, startPolarDrag } from "../model/ObstacleDrag.js";
+import {
+  ellipseMinorSemiAxis,
+  focalRadiusForMinorSemiAxis,
+  maxFocalRadius,
+  wrapAngleOfAttackDeg,
+} from "../model/ObstacleGeometry.js";
 import { createArrowKeyListener, keyboardStep } from "./ObstacleHandleKeyboard.js";
-import { createKnobDot, createKnobHitArea } from "./ObstacleHandleKnob.js";
+import { createKnobDot, createKnobHitArea, placeKnob } from "./ObstacleHandleKnob.js";
 
 export class ObstacleFociHandleNode extends Node {
   private readonly disposeObstacleFociHandleNode: () => void;
@@ -43,62 +51,75 @@ export class ObstacleFociHandleNode extends Node {
     // Both knobs write the same two properties and share one listener body,
     // differing only in where the pointer happens to be — but they must not
     // share an accessible name, or a screen-reader user tabbing through hears
-    // the same words twice with no way to tell which focus they are on. The
+    // the same words twice with no way to tell which knob they are on. The
     // help text is genuinely the same for both, so that one is shared.
-    const upstreamKnob = createKnobHitArea(
-      a11y.upstreamFocusHandleStringProperty,
-      a11y.focusHandleHelpTextStringProperty,
+    const firstKnob = createKnobHitArea(
+      a11y.firstRoundnessHandleStringProperty,
+      a11y.roundnessHandleHelpTextStringProperty,
     );
-    const downstreamKnob = createKnobHitArea(
-      a11y.downstreamFocusHandleStringProperty,
-      a11y.focusHandleHelpTextStringProperty,
+    const oppositeKnob = createKnobHitArea(
+      a11y.oppositeRoundnessHandleStringProperty,
+      a11y.roundnessHandleHelpTextStringProperty,
     );
-    upstreamKnob.addChild(createKnobDot());
-    downstreamKnob.addChild(createKnobDot());
-    this.addChild(upstreamKnob);
-    this.addChild(downstreamKnob);
+    firstKnob.addChild(createKnobDot());
+    oppositeKnob.addChild(createKnobDot());
+    this.addChild(firstKnob);
+    this.addChild(oppositeKnob);
 
     const positionListener = Multilink.multilink(
-      [centerProperty, focalRadiusProperty, angleOfAttackProperty],
-      (centre, focalRadius, angleDeg) => {
+      [centerProperty, diameterProperty, focalRadiusProperty, angleOfAttackProperty],
+      (centre, diameter, focalRadius, angleDeg) => {
         const alpha = (angleDeg * Math.PI) / 180;
-        const modelOffset = new Vector2(-focalRadius * Math.cos(alpha), focalRadius * Math.sin(alpha));
+        // The short axis, a quarter turn from the leading edge.
+        const direction = new Vector2(Math.sin(alpha), Math.cos(alpha));
+        const edge = modelViewTransform.modelToViewDelta(
+          direction.timesScalar(ellipseMinorSemiAxis(diameter, focalRadius)),
+        );
+        const offset = edge.withMagnitude(edge.magnitude + KNOB_STANDOFF_PX);
         const centreView = modelViewTransform.modelToViewPosition(centre);
-        const deltaView = modelViewTransform.modelToViewDelta(modelOffset);
-        upstreamKnob.center = centreView.plus(deltaView);
-        downstreamKnob.center = centreView.minus(deltaView);
+        placeKnob(firstKnob, centreView, offset);
+        placeKnob(oppositeKnob, centreView, offset.negated());
       },
     );
 
-    const applyDrag = (globalPoint: Vector2): void => {
-      const modelPoint = modelViewTransform.viewToModelPosition(this.globalToLocalPoint(globalPoint));
-      const offset = modelPoint.minus(centerProperty.value);
+    const toModel = (globalPoint: Vector2): Vector2 =>
+      modelViewTransform.viewToModelPosition(this.globalToLocalPoint(globalPoint));
 
-      focalRadiusProperty.value = Math.min(
-        Math.max(offset.magnitude, 0),
-        maxFocalRadius(diameterProperty.value, OBSTACLE_FOCAL_MAX_FRACTION),
-      );
-
-      const pointerAngleDeg = (Math.atan2(offset.y, offset.x) * 180) / Math.PI;
-      angleOfAttackProperty.value = wrapAngleOfAttackDeg(180 - pointerAngleDeg);
-    };
+    let polarDrag: PolarDrag | null = null;
 
     // Pointer-only: the arrow keys already move the foci through createArrowKeyListener
     // (ObstacleHandleKeyboard HotkeyData). A RichDragListener would bind them twice.
-    const upstreamDragListener = new DragListener({
-      targetNode: upstreamKnob,
-      drag: (event) => {
-        applyDrag(event.pointer.point);
-      },
-    });
-    const downstreamDragListener = new DragListener({
-      targetNode: downstreamKnob,
-      drag: (event) => {
-        applyDrag(event.pointer.point);
-      },
-    });
-    upstreamKnob.addInputListener(upstreamDragListener);
-    downstreamKnob.addInputListener(downstreamDragListener);
+    // Both knobs drag alike, because the arithmetic is relative to the press.
+    const createDragListener = (knob: Circle): DragListener =>
+      new DragListener({
+        targetNode: knob,
+        start: (event) => {
+          polarDrag = startPolarDrag(
+            centerProperty.value,
+            toModel(event.pointer.point),
+            ellipseMinorSemiAxis(diameterProperty.value, focalRadiusProperty.value),
+            angleOfAttackProperty.value,
+          );
+        },
+        drag: (event) => {
+          if (polarDrag !== null) {
+            const { length, angleDeg } = polarDragAt(polarDrag, toModel(event.pointer.point));
+            focalRadiusProperty.value = focalRadiusForMinorSemiAxis(
+              diameterProperty.value,
+              length,
+              OBSTACLE_FOCAL_MAX_FRACTION,
+            );
+            angleOfAttackProperty.value = wrapAngleOfAttackDeg(angleDeg);
+          }
+        },
+        end: () => {
+          polarDrag = null;
+        },
+      });
+    const firstDragListener = createDragListener(firstKnob);
+    const oppositeDragListener = createDragListener(oppositeKnob);
+    firstKnob.addInputListener(firstDragListener);
+    oppositeKnob.addInputListener(oppositeDragListener);
 
     // Both knobs move the foci the same way: ↑/↓ pulls them apart or together,
     // ←/→ swings the major axis around.
@@ -151,20 +172,20 @@ export class ObstacleFociHandleNode extends Node {
       },
     });
 
-    const upstreamKeyListener = createArrowKeyListener(keyActionsFor(upstreamKnob));
-    const downstreamKeyListener = createArrowKeyListener(keyActionsFor(downstreamKnob));
-    upstreamKnob.addInputListener(upstreamKeyListener);
-    downstreamKnob.addInputListener(downstreamKeyListener);
+    const firstKeyListener = createArrowKeyListener(keyActionsFor(firstKnob));
+    const oppositeKeyListener = createArrowKeyListener(keyActionsFor(oppositeKnob));
+    firstKnob.addInputListener(firstKeyListener);
+    oppositeKnob.addInputListener(oppositeKeyListener);
 
     this.disposeObstacleFociHandleNode = () => {
-      upstreamKnob.removeInputListener(upstreamKeyListener);
-      downstreamKnob.removeInputListener(downstreamKeyListener);
-      upstreamKeyListener.dispose();
-      downstreamKeyListener.dispose();
-      upstreamKnob.removeInputListener(upstreamDragListener);
-      downstreamKnob.removeInputListener(downstreamDragListener);
-      upstreamDragListener.dispose();
-      downstreamDragListener.dispose();
+      firstKnob.removeInputListener(firstKeyListener);
+      oppositeKnob.removeInputListener(oppositeKeyListener);
+      firstKeyListener.dispose();
+      oppositeKeyListener.dispose();
+      firstKnob.removeInputListener(firstDragListener);
+      oppositeKnob.removeInputListener(oppositeDragListener);
+      firstDragListener.dispose();
+      oppositeDragListener.dispose();
       positionListener.dispose();
     };
   }

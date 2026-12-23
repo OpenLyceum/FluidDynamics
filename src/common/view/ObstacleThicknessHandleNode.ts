@@ -5,10 +5,11 @@
  * and stout. Collapsed toward the chord it flattens the section toward a
  * plate — the airfoil's version of the ellipse's focus collapsing to a disk.
  *
- * The knob rides the upper surface at the station where the NACA thickness
- * distribution peaks, so it always sits exactly on the surface the learner is
- * stretching. Dragging projects the pointer onto the chord's normal axis, so
- * sweeping along the chord does nothing.
+ * The knob rides above the upper surface at the station where the NACA thickness
+ * distribution peaks, a constant gap off it: the surface itself passes within a
+ * few pixels of the body's centre, where a press has to move the body. Dragging
+ * projects the pointer's travel onto the chord's normal axis, so sweeping along
+ * the chord does nothing.
  *
  * Shown on the Lab screen only, while the shape is the airfoil.
  */
@@ -20,12 +21,13 @@ import { DragListener, Node } from "scenerystack/scenery";
 import {
   AIRFOIL_MAX_THICKNESS_STATION,
   AIRFOIL_THICKNESS_RANGE,
+  KNOB_STANDOFF_PX,
   THICKNESS_KEYBOARD_STEP,
 } from "../../FluidDynamicsConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import { nacaHalfThickness } from "../model/ObstacleGeometry.js";
 import { createArrowKeyListener, keyboardStep } from "./ObstacleHandleKeyboard.js";
-import { createKnobDot, createKnobHitArea } from "./ObstacleHandleKnob.js";
+import { createKnobDot, createKnobHitArea, placeKnob } from "./ObstacleHandleKnob.js";
 
 export class ObstacleThicknessHandleNode extends Node {
   private readonly disposeObstacleThicknessHandleNode: () => void;
@@ -44,6 +46,8 @@ export class ObstacleThicknessHandleNode extends Node {
     knob.addChild(createKnobDot());
     this.addChild(knob);
 
+    const standoff = KNOB_STANDOFF_PX / Math.abs(modelViewTransform.modelToViewDeltaY(1));
+
     const positionListener = Multilink.multilink(
       [centerProperty, diameterProperty, thicknessProperty, angleOfAttackProperty],
       (centre, diameter, thickness, angleDeg) => {
@@ -51,7 +55,7 @@ export class ObstacleThicknessHandleNode extends Node {
         const chord = diameter;
         const local = new Vector2(
           (AIRFOIL_MAX_THICKNESS_STATION - 0.5) * chord,
-          nacaHalfThickness(thickness, AIRFOIL_MAX_THICKNESS_STATION) * chord,
+          nacaHalfThickness(thickness, AIRFOIL_MAX_THICKNESS_STATION) * chord + standoff,
         );
         // The shader's chord frame is rotated by −α going back to world
         // coordinates (its toChordFrame rotates by +α), matching
@@ -60,30 +64,41 @@ export class ObstacleThicknessHandleNode extends Node {
           local.x * Math.cos(alpha) + local.y * Math.sin(alpha),
           -local.x * Math.sin(alpha) + local.y * Math.cos(alpha),
         );
-        knob.center = modelViewTransform
-          .modelToViewPosition(centre)
-          .plus(modelViewTransform.modelToViewDelta(worldOffset));
+        placeKnob(
+          knob,
+          modelViewTransform.modelToViewPosition(centre),
+          modelViewTransform.modelToViewDelta(worldOffset),
+        );
       },
     );
 
-    const applyThickness = (globalPoint: Vector2): void => {
+    /** How far the pointer is from the chord, along the chord's normal, in metres. */
+    const heightAboveChord = (globalPoint: Vector2): number => {
       const modelPoint = modelViewTransform.viewToModelPosition(this.globalToLocalPoint(globalPoint));
       const offset = modelPoint.minus(centerProperty.value);
       const alpha = (angleOfAttackProperty.value * Math.PI) / 180;
       // Into the chord frame (same rotation as the shader's toChordFrame);
       // only the normal component matters.
-      const localNormal = offset.x * Math.sin(alpha) + offset.y * Math.cos(alpha);
-      const chord = diameterProperty.value;
-      const thickness = Math.abs(localNormal) / (chord * nacaHalfThickness(1, AIRFOIL_MAX_THICKNESS_STATION));
-      thicknessProperty.value = AIRFOIL_THICKNESS_RANGE.constrainValue(thickness);
+      return offset.x * Math.sin(alpha) + offset.y * Math.cos(alpha);
     };
+
+    /** The section's surface height at the knob's station, in metres per unit of thickness. */
+    const surfaceHeightPerThickness = (): number =>
+      diameterProperty.value * nacaHalfThickness(1, AIRFOIL_MAX_THICKNESS_STATION);
+
+    // The gap between pointer and surface at the press, held through the drag.
+    let grabHeight = 0;
 
     // Pointer-only: the arrow keys already change the thickness through createArrowKeyListener
     // (ObstacleHandleKeyboard HotkeyData). A RichDragListener would bind them twice.
     const dragListener = new DragListener({
       targetNode: knob,
+      start: (event) => {
+        grabHeight = heightAboveChord(event.pointer.point) - thicknessProperty.value * surfaceHeightPerThickness();
+      },
       drag: (event) => {
-        applyThickness(event.pointer.point);
+        const surfaceHeight = heightAboveChord(event.pointer.point) - grabHeight;
+        thicknessProperty.value = AIRFOIL_THICKNESS_RANGE.constrainValue(surfaceHeight / surfaceHeightPerThickness());
       },
     });
     knob.addInputListener(dragListener);

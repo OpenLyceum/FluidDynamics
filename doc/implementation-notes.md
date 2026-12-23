@@ -17,13 +17,15 @@ src/
       FluidModel.ts              all flow parameters + derived Re and regime
       FlowRegime.ts              regime vocabulary and classification
       ObstacleShape.ts           as-const union + shader codes
-      ObstacleGeometry.ts        pure handle math: angle wrap, focal cap, NACA mirror
+      ObstacleGeometry.ts        pure handle math: angle limits, ellipse axes, NACA mirror
+      ObstacleDrag.ts            pure drag math: length and angle relative to the press
       VisualizationMode.ts       as-const union + shader codes
     gpu/
       webgpuSupport.ts           adapter/device acquisition, device-loss reporting
       FluidGridSpec.ts           grid geometry and dispatch arithmetic
       FluidUniforms.ts           CPU mirror of the WGSL uniform struct
       bindLayouts.ts             bind group layouts as plain, testable data
+      substeps.ts                how a frame's time is divided into solver steps
       inflowRamp.ts              exponential inflow ramp and settling predicate
       solverSchedule.ts          how many sweeps the viscous solve needs, and at what ω
       tracerSchedule.ts          distance-clocked tracer release and slot cycling
@@ -34,6 +36,7 @@ src/
       FluidFieldNode.ts          the Scenery ↔ WebGPU bridge (pointer + keyboard stirring)
       FluidFieldKeyboard.ts      HotkeyData and stroke/dye listeners for keyboard stirring
       FluidControlPanel.ts       sliders and pickers; option-selected control set
+      sliderTracks.ts            linear and logarithmic slider tracks
       FlowReadoutNode.ts         Reynolds number and regime
       FluidScaleBarNode.ts       the fixed |—–—| 0.1 m scale bar on the readout row
       ObstacleHandleNode.ts      invisible drag/keyboard handle over the body
@@ -41,12 +44,13 @@ src/
       ObstacleHandleKnob.ts      shared knob styling and hit/touch area
       ObstacleSizeAngleHandleNode.ts, ObstacleFociHandleNode.ts,
       ObstacleThicknessHandleNode.ts
-                                  visible knobs: size+tilt, ellipse foci, foil thickness
+                                  visible knobs: size+tilt, ellipse roundness, foil thickness
       FluidKeyboardHelpContent.ts
                                   keyboard-help dialog shared by both screens
       FluidRulerNode.ts          draggable 1-metre ruler (drag + keyboard + PDOM)
       ToolboxPanel.ts            toolbox the tape and ruler come from and return to
       WebGPUUnavailableNode.ts   the fallback message
+      gpuUnavailableMessages.ts  its wording, shared with the live description
       fluidDescription.ts        live a11y description shared by field and summary
     TimeModel.ts, FluidDynamicsPanel.ts, FluidDynamicsButtonOptions.ts,
     FluidDynamicsScreenIcons.ts
@@ -187,6 +191,23 @@ adds a `seed` entry point, a plain Jacobi sweep that fills the first iterate fro
 the advected source; it is both the initial guess and the guarantee that every
 cell has been written before a red sweep starts reading neighbours.
 
+Ahead of the pressure sweeps, `channelFlux.wgsl` removes the channel-length part of
+the error. Its three entry points share one layout: `reduceColumns` (one
+invocation per column) and `solveColumns` (a single invocation) work in a small
+storage buffer with one `vec4` per column, and `applyColumns` writes the corrected
+pressure, so it counts as one more pressure write and swaps the parity.
+
+The pressure texture holds pressure × Δt, because that is what the projection
+solves for. Two uniforms deal with it. `pressureWarmStart` rescales last frame's
+field when Δt changes, so the solve does not start from the wrong size after a
+change of playback speed. `pressureTimeStep` is the last non-zero Δt, which
+`display.wgsl` divides out so the colours mean the same at every speed, even on a
+paused frame.
+
+`reset()` and `setGrid()` recreate the textures zeroed, and the first step then
+clears the velocity to the inflow speed with an empty render pass
+(`recordStartingFlow`).
+
 ## The obstacle field is baked, not evaluated
 
 `obstacleSDF()` costs a handful of transcendentals for the airfoil, and the
@@ -213,25 +234,38 @@ function's sub-cell accuracy for the body's outline.
 ## The obstacle is shaped by handles, not sliders
 
 Size, angle of attack, the ellipse's eccentricity and the foil's thickness are
-direct-manipulation quantities: each is a knob on the body whose polar or normal
-offset *is* the model value, written straight into the same Properties the
-solver reads. No slider duplicates them, because a second interface to the same
+direct-manipulation quantities: each is a knob on or beside the body, written
+straight into the same Properties the solver reads. No slider duplicates them, because a second interface to the same
 number invites the picture and the number to disagree.
 
-- `ObstacleSizeAngleHandleNode` — one knob on the leading edge. Distance from
-  the body's centre sets the diameter; the direction sets the angle of attack
-  (folded into ±90° by the chord's 180° symmetry, so dragging over the top
-  keeps going). On the disk the tilt is inert, so the same knob is the Intro
-  screen's radius handle.
-- `ObstacleFociHandleNode` — two mirrored knobs on the ellipse's foci. Their
-  separation is the focal half-distance c (zero collapses the body to the disk
-  it started as); their line is the major axis, which *is* the angle of attack.
-  Shrinking the body re-clamps c in `FluidModel`, exactly as it re-clamps the
-  centre's drag bounds.
-- `ObstacleThicknessHandleNode` — a knob riding the foil's thickest point,
-  dragged along the chord's normal. Its placement uses the same NACA polynomial
-  as the shader (`ObstacleGeometry.ts` mirrors it in TypeScript), so the knob
-  always sits exactly on the surface being stretched.
+- `ObstacleSizeAngleHandleNode` — one knob on the leading edge. Pulling it out
+  or in changes the diameter; moving it around sets the angle of attack. The plate
+  and ellipse look the same after a half turn, so for them the angle folds into
+  ±90° and dragging over the top keeps going. The airfoil does not, so it stops at
+  ±90°. The cylinder has no tilt: there the knob is named, described and announced
+  as a size control only.
+- `ObstacleFociHandleNode` — two mirrored knobs off the ends of the ellipse's
+  short axis. They set the short half-axis b, from which the focal half-distance
+  c = √(a² − b²) that the model stores follows. They are not on the foci, which sit
+  at the centre of a disk and along the size knob's axis otherwise. Shrinking the
+  body re-clamps c in `FluidModel`, exactly as it re-clamps the centre's drag
+  bounds.
+- `ObstacleThicknessHandleNode` — a knob above the foil's thickest point, dragged
+  along the chord's normal. Its placement uses the same NACA polynomial as the
+  shader (`ObstacleGeometry.ts` mirrors it in TypeScript).
+
+**The middle of the body belongs to moving it.** The knobs sit above the
+translation handle, so any knob that reaches the centre steals the most obvious
+gesture there is. No knob is drawn closer than `KNOB_MIN_OFFSET_PX`, touch areas
+grow outward only (`placeKnob`), and the two knobs whose surfaces pass near the
+centre float `KNOB_STANDOFF_PX` off them. `tests/browser/handles.spec.ts` drags
+every shape by its middle at the smallest and default sizes.
+
+**Every knob drag is measured from the press** (`ObstacleDrag.ts`): from where the
+pointer went down, and from where the body's centre was then. The first lets a knob
+stand off its edge without the body jumping to the pointer. The second matters
+beside a wall, where growing the body slides its centre away: measured from the
+moving centre, that slide would count as more growth.
 
 Touching the body itself still translates it — that is `ObstacleHandleNode`,
 the transparent hit circle, which the knobs sit above so their small targets
@@ -271,7 +305,7 @@ WebGPU validates buffer sizes but not struct layouts. If the offsets in
 every shader silently reads a shifted field and the failure looks like a physics
 bug. `tests/FluidUniforms.test.ts` parses the WGSL struct and asserts that its
 member order matches the offset table, that alignment rules are satisfied, and
-that the members exactly fill the 144-byte buffer.
+that the members, rounded up to the struct's alignment, fill the 160-byte buffer.
 
 ## Shaders are loaded with `?raw`
 
@@ -290,7 +324,9 @@ A screen-reader user cannot see the dye, so `common/view/fluidDescription.ts`
 builds a live sentence naming the body, the speed, the Reynolds number and the
 regime. The same Property is used as the fluid field's `accessibleParagraph` and
 as both screens' `currentDetailsContent`, so the field and the summary can never
-disagree.
+disagree. It says no more than the model knows: no Reynolds number without a body,
+no regime for a body that is not round, and only the reason when there is no
+graphics device.
 
 That Property is created by each screen view and owned by `FluidScreenView`,
 which disposes it. It matters more than the usual view Property: it derives from
@@ -338,14 +374,20 @@ sets `dyeRequested` with a zero delta (dye at the ring, no push) and announces
 once per physical press even while held. Starting a pointer drag forgets the
 ring's prior position so the first drag frame does not jump from it.
 
-**When WebGPU is unavailable the handles are hidden**, not merely inert. There
+**When WebGPU is unavailable the field and the handles are hidden**, not merely
+inert. There
 is no body on screen to grab, and leaving them visible would give a keyboard
-user four focusable controls naming an obstacle that is not there.
+user four focusable controls naming an obstacle that is not there, beside a channel
+that offers to be stirred.
+
+**Values are spoken as they are shown.** Each slider's `aria-valuetext` is its
+readout string, rounding and unit included. The tape's reading is help text on its
+tip and is announced when either end is let go; its two ends get localized names,
+because SceneryStack's are English only (`ToolboxPanel.describeTape`).
 
 **Touch targets are dilated, mouse targets are not.** The knobs' 14 px hit
-circles are bounded by how close two knobs get — the ellipse's foci coincide at
-zero eccentricity — so enlarging them for the mouse would start stealing presses
-from a neighbour. `touchArea` is dilated past that instead, on the knobs, the
+circles are bounded by how close two knobs get on a small body, so enlarging them
+for the mouse would start stealing presses from a neighbour. `touchArea` is dilated past that instead, on the knobs, the
 slider thumbs and the toolbox icons, since a finger cannot aim at a 12 px dot in
 the first place.
 
@@ -483,13 +525,17 @@ that outlives the model.
 | `tests/FluidUniforms.test.ts` | the CPU/GPU struct layout contract |
 | `tests/ShaderBindings.test.ts` | the WGSL/bind-group-layout contract |
 | `tests/inflowRamp.test.ts` | exponential inflow ramp and settling window |
+| `tests/substeps.test.ts` | how a frame's time is divided into solver steps |
 | `tests/solverSchedule.test.ts` | the viscous solve's sweep count and relaxation factor |
 | `tests/tracerSchedule.test.ts` | the tracer release clock: spacing, slot cycling, paused steps |
 | `tests/FluidGridSpec.test.ts` | dispatch arithmetic, square cells, uv mapping |
 | `tests/FlowRegime.test.ts` | Reynolds thresholds and their boundaries |
 | `tests/FluidModel.test.ts` | derived Re, reset, reachable regimes, shader codes |
 | `tests/TimeModel.test.ts` | play/pause, `TIME_SPEED_MULTIPLIERS`, `advance` |
-| `tests/ObstacleGeometry.test.ts` | handle math: angle wrap, focal cap, NACA mirror |
+| `tests/ObstacleGeometry.test.ts` | handle math: angle limits, ellipse axes, NACA mirror |
+| `tests/ObstacleDrag.test.ts` | knob drags relative to the press, including beside the inlet |
+| `tests/fluidDescription.test.ts` | the readout and the spoken description, per shape and without a GPU |
+| `tests/sliderTracks.test.ts` | the logarithmic viscosity track and its readout |
 | `tests/ObstacleHandleKeyboard.test.ts` | obstacle handle `HotkeyData` and keyboard steps |
 | `tests/FluidFieldKeyboard.test.ts` | keyboard stirring strokes and Space/Enter dye listener |
 | `tests/WebGPUFluidEngine.test.ts` | WebGPU startup failure handling and partial resource rollback |
@@ -498,6 +544,7 @@ that outlives the model.
 | `tests/browser/engine.spec.ts` | **the solver itself**, in a real browser |
 | `tests/harness/advection.ts` | exact linear-profile transport through the production dye and velocity kernels |
 | `tests/browser/obstacle.spec.ts` | missing/restored obstacle handles and keyboard traversal |
+| `tests/browser/handles.spec.ts` | dragging the body and its knobs; spoken slider and tape values |
 | `tests/browser/toolbox.spec.ts` | take-out drag, drop-to-return, click-to-park |
 | `tests/browser/webgpu-fallback.spec.ts` | unavailable WebGPU fallback UI |
 | `tests/fuzz/fuzz.spec.ts` | joist `?fuzz` and `?fuzzBoard` smoke, both with `&ea` |
@@ -519,7 +566,10 @@ real compute passes, and reads frames back. It checks that dye is carried
 downstream, that every obstacle shape blocks the flow, that removing the obstacle
 leaves the channel uniform, that reset clears the field, that every visualization
 mode renders — and that the wake is steady below the shedding threshold and
-unsteady above it, which is the simulation's central claim.
+unsteady above it, which is the simulation's central claim. It also checks that
+every column carries the inflow's flux from the first step, that pressure and
+vorticity colours do not depend on playback speed or grid, that a stroke pushes
+equally hard at every speed, and that the thinnest bodies still block the flow.
 
 It is also the only place the tracer dots can be checked at all, since they exist
 solely as GPU state: two cases confirm that columns are released at the inlet and

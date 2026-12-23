@@ -43,7 +43,7 @@ import {
 } from "../../FluidDynamicsConstants.js";
 import fluidDynamicsQueryParameters from "../../preferences/fluidDynamicsQueryParameters.js";
 import type { GridResolution } from "../gpu/FluidGridSpec.js";
-import { classifyFlowRegime, computeReynoldsNumber, type FlowRegime } from "./FlowRegime.js";
+import { computeReynoldsNumber, type FlowRegime, flowRegimeFor } from "./FlowRegime.js";
 import { maxFocalRadius } from "./ObstacleGeometry.js";
 import type { ObstacleShape } from "./ObstacleShape.js";
 import type { VisualizationMode } from "./VisualizationMode.js";
@@ -178,8 +178,11 @@ export class FluidModel {
   /** Re = U·D/ν. Infinite at zero viscosity, which classifies as turbulent. */
   public readonly reynoldsNumberProperty: TReadOnlyProperty<number>;
 
-  /** Which of the four textbook regimes the current Re falls in. */
-  public readonly flowRegimeProperty: TReadOnlyProperty<FlowRegime>;
+  /**
+   * Which of the four textbook regimes the current Re falls in, or null when the
+   * body is not a round one and the cylinder thresholds do not apply.
+   */
+  public readonly flowRegimeProperty: TReadOnlyProperty<FlowRegime | null>;
 
   private isDisposed = false;
   private detachSolverQuality: (() => void) | null = null;
@@ -253,7 +256,10 @@ export class FluidModel {
       (speed, diameter, viscosity) => computeReynoldsNumber(speed, diameter, viscosity),
     );
 
-    this.flowRegimeProperty = new DerivedProperty([this.reynoldsNumberProperty], (re) => classifyFlowRegime(re));
+    this.flowRegimeProperty = new DerivedProperty(
+      [this.obstacleShapeProperty, this.obstacleFocalRadiusProperty, this.reynoldsNumberProperty],
+      flowRegimeFor,
+    );
 
     // Dragging constrains the centre to where the current body fits (see
     // ObstacleHandleNode), but resizing can strand a body somewhere it no

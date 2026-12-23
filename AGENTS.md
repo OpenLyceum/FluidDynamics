@@ -26,12 +26,16 @@ Read both before changing the solver or the Scenery ↔ WebGPU bridge.
 | `src/common/gpu/FluidUniforms.ts` | CPU mirror of that struct — **must** stay in step with it |
 | `src/common/gpu/bindLayouts.ts` | Bind group layouts as plain data, checked against the WGSL by a test |
 | `src/common/gpu/solverSchedule.ts` | How many sweeps the viscous solve needs, and at what ω |
+| `src/common/gpu/substeps.ts` | How a frame's time is divided into solver steps |
+| `src/common/gpu/shaders/channelFlux.wgsl` | Removes the channel-length pressure error exactly, ahead of the SOR sweeps |
 | `src/common/gpu/tracerSchedule.ts` | When the next column of tracer dots is released, and into which buffer slot |
 | `src/common/gpu/shaders/tracerStep.wgsl` | Advects the tracer dots; `tracerDraw.wgsl` draws them over the field |
 | `src/common/view/FluidFieldNode.ts` | The Scenery ↔ WebGPU bridge |
 | `src/common/view/FluidScreenView.ts` | Layout and wiring shared by both screens |
 | `src/common/view/fluidDescription.ts` | Live a11y description, shared by field and screen summaries |
 | `src/common/view/ObstacleHandleKeyboard.ts` | The handles' `HotkeyData` — read by both the listeners and the help dialog |
+| `src/common/model/ObstacleDrag.ts` | Knob drags, measured relative to the press |
+| `src/common/view/sliderTracks.ts` | Linear and logarithmic slider tracks (viscosity is logarithmic) |
 | `src/common/view/FluidFieldKeyboard.ts` | Keyboard stirring: the field's `HotkeyData`, stroke arithmetic and Space/Enter dye listener |
 | `src/common/view/FluidKeyboardHelpContent.ts` | Keyboard-help dialog shared by both screens |
 | `src/intro/`, `src/lab/` | Thin screen wrappers; they differ only in `showFullControls` |
@@ -64,7 +68,8 @@ A screen-reader user cannot see the dye, so `createFluidDescriptionProperty()`
 builds a live sentence naming the body, speed, Reynolds number and regime, and
 the *same Property* is used as the field's `accessibleParagraph` and as both
 screens' `currentDetailsContent`. Keep it that way — they must not be allowed to
-disagree. `FluidScreenView` owns that Property and disposes it: it listens to
+disagree. It names a regime only for a round body, no Reynolds number without a
+body, and gives the failure reason instead when there is no GPU. `FluidScreenView` owns that Property and disposes it: it listens to
 the global localized strings, so an undisposed one keeps the model alive behind
 it.
 
@@ -111,6 +116,10 @@ is a view-side renderer, mirroring `Resonance`'s `WebGLParticleRenderer`.
 |---|---|
 | `tests/FluidUniforms.test.ts` | CPU/GPU struct layout contract |
 | `tests/ShaderBindings.test.ts` | WGSL `@binding` ↔ bind-group-layout contract |
+| `tests/substeps.test.ts` | Substep count, jitter tolerance, cap |
+| `tests/ObstacleDrag.test.ts` | Knob drags relative to the press, including beside the inlet |
+| `tests/fluidDescription.test.ts` | Readout and spoken description per shape and without a GPU |
+| `tests/sliderTracks.test.ts` | Logarithmic viscosity track and readout |
 | `tests/solverSchedule.test.ts` | Viscous solve sweep count and relaxation factor |
 | `tests/tracerSchedule.test.ts` | Tracer release spacing, slot cycling, paused steps |
 | `tests/FluidGridSpec.test.ts` | Dispatch arithmetic, square cells, uv mapping |
@@ -122,11 +131,12 @@ is a view-side renderer, mirroring `Resonance`'s `WebGLParticleRenderer`.
 | `tests/browser/engine.spec.ts` | **The solver**, in a real browser, verified by pixel readback |
 | `tests/harness/advection.ts` | Production advection kernels against exact linear-profile transport |
 | `tests/browser/obstacle.spec.ts` | Removing/restoring the Lab obstacle updates handle visibility and keyboard traversal |
+| `tests/browser/handles.spec.ts` | Centre drags for every shape, knob limits, spoken slider and tape values |
 | `tests/browser/toolbox.spec.ts` | Take-out drag, drop-to-return, click-to-park — needs no WebGPU |
 | `tests/fuzz/fuzz.spec.ts` | joist `?fuzz` smoke |
 
-`engine.spec.ts` needs a WebGPU adapter and skips without one; it takes several
-minutes on a software rasterizer, so it is not part of `npm test`.
+`engine.spec.ts` needs a WebGPU adapter and skips without one; it takes up to half
+an hour on a software rasterizer, so it is not part of `npm test`.
 
 ## Commands
 
@@ -202,9 +212,17 @@ replaces the flat appearance wholesale and leaves that one button beveled among
 its neighbours. Re-spread `FLAT_BUTTON_APPEARANCE_OPTIONS` inside any nested
 object you name.
 
-**Vorticity confinement is scaled by how much of the damping is numerical.**
-Removing that scaling makes low-Reynolds-number wakes shed vortices they should
-not. See `shaders/vorticity.wgsl` and `doc/model.md`.
+**Vorticity confinement must not decide the regime.** Its force is proportional to
+U/D, weighted by how much of the damping is numerical, and off below Re = 47. Drop
+any of the three and wakes labelled "Steady" shed vortices. See
+`shaders/vorticity.wgsl` and `doc/model.md`.
+
+**The pressure texture holds pressure × dt.** Divide by `pressureTimeStep` before
+showing it, or the colours change with the playback speed.
+
+**No knob may reach the middle of the body.** Pressing there moves it, and the
+knobs are above the translation handle. Place them with `placeKnob()`, at least
+`KNOB_MIN_OFFSET_PX` from the centre; `tests/browser/handles.spec.ts` checks.
 
 ### Query parameters
 
@@ -213,7 +231,7 @@ not. See `shaders/vorticity.wgsl` and `doc/model.md`.
 | `highQualitySolver` | Public. Initial value of the Preferences → Simulation toggle (50 vs 30 red-black SOR pressure sweeps). |
 | `gridResolution` | Public. Initial value of the Preferences → Simulation picker (`standard`, `fine`, `veryFine`, `ultraFine`). |
 | `vorticity` | Public. Initial value of the Preferences → Simulation vortex-detail slider (0–40). |
-| `dyeDissipation` | Public. Initial value of the Preferences → Simulation dye-fade slider (0.1–1). |
+| `dyeDissipation` | Public. Initial value of the Preferences → Simulation dye-persistence slider (0.1–1). |
 | `pressureIterations` | Development only. Overrides both the default and the preference; `0` means "use the preference". |
 
 ### PWA

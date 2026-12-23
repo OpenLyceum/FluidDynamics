@@ -33,7 +33,7 @@
  * Keys live in FluidFieldKeyboard.ts.
  */
 
-import { Property, type TReadOnlyProperty } from "scenerystack/axon";
+import type { Property, TReadOnlyProperty } from "scenerystack/axon";
 import { Bounds2, Vector2 } from "scenerystack/dot";
 import { type EmptySelfOptions, optionize } from "scenerystack/phet-core";
 import { ModelViewTransform2 } from "scenerystack/phetcommon";
@@ -45,13 +45,12 @@ import {
   CHANNEL_WIDTH_M,
   KEYBOARD_STIR_START,
   KEYBOARD_STIR_STEP_M,
-  MAX_PHYSICS_DT,
-  MAX_SUBSTEPS_PER_FRAME,
   POINTER_RADIUS_M,
   TIME_SPEED_MULTIPLIERS,
 } from "../../FluidDynamicsConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 import { FluidGridSpec } from "../gpu/FluidGridSpec.js";
+import { scheduleSubsteps } from "../gpu/substeps.js";
 import { WebGPUFluidEngine } from "../gpu/WebGPUFluidEngine.js";
 import { acquireFluidDevice, deviceLostEmitter, type GpuUnavailableReason } from "../gpu/webgpuSupport.js";
 import type { FluidModel } from "../model/FluidModel.js";
@@ -73,15 +72,18 @@ export type FluidFieldNodeOptions = CanvasNodeOptions;
  * @memoryLeakRequires webgpu acquires the WebGPU engine and GPU device; needs a real adapter and the ScreenView step loop.
  */
 export class FluidFieldNode extends CanvasNode {
-  /** Why the field cannot be shown, or null while it can (or might still be). */
-  public readonly gpuUnavailableReasonProperty: TReadOnlyProperty<GpuUnavailableReason | null>;
-
   /** Model metres ↔ view pixels. Model y is up; view y is down. */
   public readonly modelViewTransform: ModelViewTransform2;
 
   private readonly model: FluidModel;
   private readonly isPlayingProperty: TReadOnlyProperty<boolean>;
   private readonly timeSpeedProperty: TReadOnlyProperty<TimeSpeed>;
+
+  /**
+   * Why the field cannot be shown, or null while it can (or might still be).
+   * Written here and owned by the caller, because the description of the flow
+   * needs it before this node exists.
+   */
   private readonly reasonProperty: Property<GpuUnavailableReason | null>;
   private readonly gpuCanvas: HTMLCanvasElement;
   private readonly fieldBounds: Bounds2;
@@ -109,6 +111,7 @@ export class FluidFieldNode extends CanvasNode {
     model: FluidModel,
     isPlayingProperty: TReadOnlyProperty<boolean>,
     timeSpeedProperty: TReadOnlyProperty<TimeSpeed>,
+    gpuUnavailableReasonProperty: Property<GpuUnavailableReason | null>,
     fieldBounds: Bounds2,
     providedOptions?: FluidFieldNodeOptions,
   ) {
@@ -116,14 +119,15 @@ export class FluidFieldNode extends CanvasNode {
     const options = optionize<FluidFieldNodeOptions, EmptySelfOptions, CanvasNodeOptions>()(
       {
         canvasBounds: fieldBounds,
-        // A screen-reader user cannot see the dye, so the field carries a heading,
-        // a hint about the stirring interaction, and (supplied by the caller) a
+        // A screen-reader user cannot see the dye, so the field carries a heading
+        // (to navigate by), a name (announced when it takes focus), a hint about the stirring interaction, and (supplied by the caller) a
         // live paragraph describing what the flow is currently doing. It is a
         // focus stop: the arrow keys stir and Space/Enter adds dye, the keyboard
         // path for the pointer drag (FluidFieldKeyboard.ts).
         tagName: "div",
         focusable: true,
         accessibleHeading: a11y.fieldNameStringProperty,
+        accessibleName: a11y.fieldNameStringProperty,
         accessibleHelpText: a11y.fieldHelpTextStringProperty,
       },
       providedOptions,
@@ -142,8 +146,7 @@ export class FluidFieldNode extends CanvasNode {
       fieldBounds,
     );
 
-    this.reasonProperty = new Property<GpuUnavailableReason | null>(null);
-    this.gpuUnavailableReasonProperty = this.reasonProperty;
+    this.reasonProperty = gpuUnavailableReasonProperty;
 
     // Never added to the document: it exists only as a render target that
     // drawImage can read from.
@@ -223,16 +226,14 @@ export class FluidFieldNode extends CanvasNode {
    */
   public stepOnce(dt: number): void {
     // Substeps like update(), so a fast-speed step is not silently clamped back
-    // to a single MAX_PHYSICS_DT step.
+    // to a single solver step.
     this.advanceSolver(dt * (TIME_SPEED_MULTIPLIERS.get(this.timeSpeedProperty.value) ?? 1));
     this.invalidatePaint();
   }
 
   /**
-   * Runs the solver over dt seconds of simulation time. A backgrounded tab
-   * reports a dt of many seconds; substepping keeps each solver step within its
-   * stable displacement, and the cap keeps a long stall from turning into a
-   * hundred dispatches in one frame.
+   * Runs the solver over dt seconds of simulation time, in steps short enough to
+   * stay accurate; see substeps.ts.
    */
   private advanceSolver(dt: number): void {
     const engine = this.engine;
@@ -240,10 +241,8 @@ export class FluidFieldNode extends CanvasNode {
       return;
     }
 
-    const substeps = Math.min(Math.ceil(dt / MAX_PHYSICS_DT), MAX_SUBSTEPS_PER_FRAME);
-    const substepDt = Math.min(dt / substeps, MAX_PHYSICS_DT);
-
-    for (let i = 0; i < substeps; i++) {
+    const { count, dt: substepDt } = scheduleSubsteps(dt);
+    for (let i = 0; i < count; i++) {
       this.elapsedTime += substepDt;
       engine.step(substepDt, this.stepValues());
       // The pointer impulse is a per-frame event, not a sustained force: it
@@ -297,7 +296,6 @@ export class FluidFieldNode extends CanvasNode {
     }
     this.engine?.dispose();
     this.engine = null;
-    this.reasonProperty.dispose();
 
     super.dispose();
   }

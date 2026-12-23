@@ -10,8 +10,10 @@
  * six other parameters competing for the explanation.
  */
 
+import { Property } from "scenerystack/axon";
 import { combineOptions } from "scenerystack/phet-core";
 import type { ScreenViewOptions } from "scenerystack/sim";
+import type { GpuUnavailableReason } from "../../common/gpu/webgpuSupport.js";
 import { FluidScreenView, type FluidScreenViewOptions } from "../../common/view/FluidScreenView.js";
 import { createFluidDescriptionProperty } from "../../common/view/fluidDescription.js";
 import type { IntroModel } from "../model/IntroModel.js";
@@ -21,9 +23,13 @@ export type IntroScreenViewOptions = ScreenViewOptions;
 
 export class IntroScreenView extends FluidScreenView {
   public constructor(model: IntroModel, providedOptions?: IntroScreenViewOptions) {
+    // Null until the field finds out that it cannot run. Created here because the
+    // description below needs it, and FluidScreenView disposes both.
+    const gpuUnavailableReasonProperty = new Property<GpuUnavailableReason | null>(null);
+
     // One description Property serves both the field's accessible paragraph and
     // the screen summary's live "current details", so the two cannot drift.
-    const descriptionProperty = createFluidDescriptionProperty(model.fluid);
+    const descriptionProperty = createFluidDescriptionProperty(model.fluid, gpuUnavailableReasonProperty);
 
     // combineOptions rather than optionize: this class adds no options of its
     // own, it only supplies defaults for the base class's.
@@ -35,6 +41,6 @@ export class IntroScreenView extends FluidScreenView {
       providedOptions,
     );
 
-    super(model.fluid, model.timer, descriptionProperty, options);
+    super(model.fluid, model.timer, descriptionProperty, gpuUnavailableReasonProperty, options);
   }
 }

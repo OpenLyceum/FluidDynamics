@@ -187,9 +187,10 @@ describeDisposalLeaks([
         obstacleCenterProperty,
         obstacleDiameterProperty,
         obstacleAngleProperty,
+        fluidForViews.obstacleShapeProperty,
         modelViewTransform,
       ),
-    keepAlive: () => [obstacleCenterProperty, obstacleDiameterProperty, obstacleAngleProperty],
+    keepAlive: () => [obstacleCenterProperty, obstacleDiameterProperty, obstacleAngleProperty, fluidForViews],
   },
   {
     name: "ObstacleThicknessHandleNode",

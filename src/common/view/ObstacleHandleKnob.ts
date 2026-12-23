@@ -11,15 +11,16 @@
  * circle around it, which is also the focusable node carrying the keyboard
  * interaction.
  *
- * That hit circle is as large as it can be without the knobs colliding: the
- * foci sit on top of each other at zero eccentricity, and the thickness knob
- * rides close to the leading edge on a slim airfoil. Touch needs more than
- * that, so the touch area is dilated past the visible geometry instead — a
- * finger gets a comfortable target without the mouse gaining one that overlaps
- * its neighbour.
+ * ── Keeping clear of the middle ───────────────────────────────────────────────
+ * Pressing the middle of the body has to move it, and the knobs sit above the
+ * translation handle, so none of them may reach there. Two things ensure it. A
+ * knob is never drawn closer to the centre than KNOB_MIN_OFFSET_PX, which on a
+ * small body puts it off the edge it controls. And the extra area a finger gets
+ * is shifted outward, so that it grows away from the centre and not over it.
  */
 
 import type { TReadOnlyProperty } from "scenerystack/axon";
+import type { Vector2 } from "scenerystack/dot";
 import { Shape } from "scenerystack/kite";
 import { Circle } from "scenerystack/scenery";
 import FluidDynamicsColors from "../../FluidDynamicsColors.js";
@@ -34,7 +35,7 @@ export function createKnobHitArea(
   accessibleName: TReadOnlyProperty<string>,
   accessibleHelpText: TReadOnlyProperty<string>,
 ): Circle {
-  const knob = new Circle(KNOB_HIT_RADIUS_PX, {
+  return new Circle(KNOB_HIT_RADIUS_PX, {
     // Transparent rather than invisible: an invisible Node is removed from the
     // parallel DOM and can be neither focused nor hit-tested.
     fill: FluidDynamicsColors.hitAreaColorProperty,
@@ -45,8 +46,16 @@ export function createKnobHitArea(
     accessibleName,
     accessibleHelpText,
   });
-  knob.touchArea = knob.localBounds.dilated(KNOB_TOUCH_DILATION_PX);
-  return knob;
+}
+
+/**
+ * Puts a knob at `offset` from the body's centre, both in view pixels, with its
+ * touch area reaching away from the centre.
+ */
+export function placeKnob(knob: Circle, centre: Vector2, offset: Vector2): void {
+  knob.translation = centre.plus(offset);
+  const outward = offset.withMagnitude(KNOB_TOUCH_DILATION_PX);
+  knob.touchArea = Shape.circle(outward.x, outward.y, KNOB_HIT_RADIUS_PX + KNOB_TOUCH_DILATION_PX);
 }
 
 /** The visible dot, centered in its hit area. */

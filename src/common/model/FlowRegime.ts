@@ -8,10 +8,15 @@
  * thresholds live in FluidDynamicsConstants.ts with every other named number;
  * this file owns only the vocabulary and the classification rule.
  *
+ * They hold for a circular cylinder only. A thin plate along the flow or a slim
+ * airfoil leaves a steady wake at a Reynolds number where a cylinder sheds, so
+ * {@link flowRegimeFor} names no regime for any other body.
+ *
  * A TypeScript `enum` is not usable here: tsconfig sets `erasableSyntaxOnly`.
  */
 
 import { RE_SEPARATION, RE_SHEDDING_ONSET, RE_TURBULENT_ONSET } from "../../FluidDynamicsConstants.js";
+import type { ObstacleShape } from "./ObstacleShape.js";
 
 /**
  * Flow regimes, ordered by increasing Reynolds number.
@@ -39,6 +44,16 @@ export function classifyFlowRegime(reynoldsNumber: number): FlowRegime {
     return "vortexShedding";
   }
   return "turbulent";
+}
+
+/**
+ * The regime of the flow past a given body, or null where the cylinder's
+ * thresholds say nothing: with no body at all, and for every body that is not
+ * round. An ellipse with both foci at its centre is a circle.
+ */
+export function flowRegimeFor(shape: ObstacleShape, focalRadius: number, reynoldsNumber: number): FlowRegime | null {
+  const isRound = shape === "cylinder" || (shape === "ellipse" && focalRadius === 0);
+  return isRound ? classifyFlowRegime(reynoldsNumber) : null;
 }
 
 /**

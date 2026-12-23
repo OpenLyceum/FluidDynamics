@@ -20,7 +20,7 @@
  * beside a 350 px field, and the arrow buttons buy nothing for parameters that
  * are explored by sweeping rather than by setting an exact value.
  *
- * Vortex detail, dye fade and grid resolution used to live here; all three are
+ * Vortex detail, dye persistence and grid resolution used to live here; all three are
  * display/quality knobs rather than physics controls, so they were promoted to
  * Preferences → Simulation (see FluidDynamicsPreferencesNode).
  *
@@ -29,8 +29,8 @@
  * worth having over any of the four fields rather than instead of one.
  */
 
-import { DerivedProperty, type NumberProperty, type Property, type TReadOnlyProperty } from "scenerystack/axon";
-import { Dimension2, type Range, toFixed } from "scenerystack/dot";
+import { DerivedProperty, type Property, type TReadOnlyProperty } from "scenerystack/axon";
+import { Dimension2, toFixed } from "scenerystack/dot";
 import { optionize } from "scenerystack/phet-core";
 import { StringUtils } from "scenerystack/phetcommon";
 import { HBox, type Node, Text, VBox } from "scenerystack/scenery";
@@ -54,6 +54,7 @@ import { FluidDynamicsPanel, type FluidDynamicsPanelOptions } from "../FluidDyna
 import type { FluidModel } from "../model/FluidModel.js";
 import { LAB_OBSTACLE_SHAPES, type ObstacleShape } from "../model/ObstacleShape.js";
 import { VISUALIZATION_MODES, type VisualizationMode } from "../model/VisualizationMode.js";
+import { formatViscosity, linearTrack, logarithmicTrack, type SliderTrack } from "./sliderTracks.js";
 
 type SelfOptions = {
   /** Viscosity, obstacle shape and the visualization picker. */
@@ -95,44 +96,36 @@ export class FluidControlPanel extends FluidDynamicsPanel {
     const disposers: (() => void)[] = [];
     const controls: Node[] = [];
 
-    const slider = (
-      property: NumberProperty,
-      range: Range,
-      label: TReadOnlyProperty<string>,
-      valuePattern: TReadOnlyProperty<string>,
-      decimals: number,
-      accessibleName: TReadOnlyProperty<string>,
-      accessibleHelpText?: TReadOnlyProperty<string>,
-    ): Node => {
-      const built = createSlider(property, range, label, valuePattern, decimals, accessibleName, accessibleHelpText);
+    const slider = (specification: SliderSpecification): Node => {
+      const built = createSlider(specification);
       disposers.push(built.dispose);
       controls.push(built.slider);
       return built.node;
     };
 
     const children: Node[] = [
-      slider(
-        model.flowSpeedProperty,
-        FLOW_SPEED_RANGE,
-        strings.controls.flowSpeedStringProperty,
-        strings.controls.speedValuePatternStringProperty,
-        2,
-        a11y.flowSpeedStringProperty,
-        a11y.flowSpeedHelpTextStringProperty,
-      ),
+      slider({
+        valueProperty: model.flowSpeedProperty,
+        track: linearTrack(model.flowSpeedProperty, FLOW_SPEED_RANGE),
+        label: strings.controls.flowSpeedStringProperty,
+        valuePattern: strings.controls.speedValuePatternStringProperty,
+        format: (speed) => toFixed(speed, 2),
+        accessibleName: a11y.flowSpeedStringProperty,
+        accessibleHelpText: a11y.flowSpeedHelpTextStringProperty,
+      }),
     ];
 
     if (options.showFullControls) {
       children.push(
-        slider(
-          model.kinematicViscosityProperty,
-          VISCOSITY_RANGE,
-          strings.controls.viscosityStringProperty,
-          strings.controls.viscosityValuePatternStringProperty,
-          4,
-          a11y.viscosityStringProperty,
-          a11y.viscosityHelpTextStringProperty,
-        ),
+        slider({
+          valueProperty: model.kinematicViscosityProperty,
+          track: logarithmicTrack(model.kinematicViscosityProperty, VISCOSITY_RANGE),
+          label: strings.controls.viscosityStringProperty,
+          valuePattern: strings.controls.viscosityValuePatternStringProperty,
+          format: formatViscosity,
+          accessibleName: a11y.viscosityStringProperty,
+          accessibleHelpText: a11y.viscosityHelpTextStringProperty,
+        }),
       );
 
       const shapeBox = createComboBox<ObstacleShape>(
@@ -199,18 +192,23 @@ export class FluidControlPanel extends FluidDynamicsPanel {
   }
 }
 
+type SliderSpecification = {
+  /** The quantity shown in the readout, in its own units. */
+  readonly valueProperty: TReadOnlyProperty<number>;
+  readonly track: SliderTrack;
+  readonly label: TReadOnlyProperty<string>;
+  readonly valuePattern: TReadOnlyProperty<string>;
+  readonly format: (value: number) => string;
+  readonly accessibleName: TReadOnlyProperty<string>;
+  readonly accessibleHelpText: TReadOnlyProperty<string>;
+};
+
 /** A label-and-value line above a slider track. */
-function createSlider(
-  property: NumberProperty,
-  range: Range,
-  label: TReadOnlyProperty<string>,
-  valuePattern: TReadOnlyProperty<string>,
-  decimals: number,
-  accessibleName: TReadOnlyProperty<string>,
-  accessibleHelpText?: TReadOnlyProperty<string>,
-): { node: Node; slider: Node; dispose: () => void } {
-  const valueStringProperty = new DerivedProperty([property, valuePattern], (value, pattern) =>
-    StringUtils.fillIn(pattern, { value: toFixed(value, decimals) }),
+function createSlider(specification: SliderSpecification): { node: Node; slider: Node; dispose: () => void } {
+  const { valueProperty, track, label, valuePattern, format, accessibleName, accessibleHelpText } = specification;
+
+  const valueStringProperty = new DerivedProperty([valueProperty, valuePattern], (value, pattern) =>
+    StringUtils.fillIn(pattern, { value: format(value) }),
   );
 
   const labelText = new Text(label, {
@@ -224,7 +222,7 @@ function createSlider(
     maxWidth: CONTROL_PANEL_WIDTH * 0.4,
   });
 
-  const slider = new HSlider(property, range, {
+  const slider = new HSlider(track.property, track.range, {
     trackSize: SLIDER_TRACK_SIZE,
     thumbSize: SLIDER_THUMB_SIZE,
     // The thumb is drawn narrow so the sliders stack compactly beside the
@@ -233,12 +231,14 @@ function createSlider(
     thumbTouchAreaXDilation: SLIDER_THUMB_TOUCH_DILATION_X_PX,
     thumbTouchAreaYDilation: SLIDER_THUMB_TOUCH_DILATION_Y_PX,
     accessibleName,
-    ...(accessibleHelpText !== undefined && { accessibleHelpText }),
-    // Twenty steps across the range: fine enough to explore a transition,
-    // coarse enough that holding an arrow key crosses the range in a second.
-    keyboardStep: range.getLength() / 20,
-    shiftKeyboardStep: range.getLength() / 100,
-    pageKeyboardStep: range.getLength() / 5,
+    accessibleHelpText,
+    // Screen readers hear exactly what the readout shows, unit included. The
+    // text is rebuilt when the readout changes language, too.
+    pdomCreateAriaValueText: () => valueStringProperty.value,
+    pdomDependencies: [valueStringProperty],
+    keyboardStep: track.keyboardStep,
+    shiftKeyboardStep: track.shiftKeyboardStep,
+    pageKeyboardStep: track.pageKeyboardStep,
   });
 
   const node = new VBox({
@@ -259,6 +259,7 @@ function createSlider(
       valueText.dispose();
       labelText.dispose();
       valueStringProperty.dispose();
+      track.dispose?.();
     },
   };
 }

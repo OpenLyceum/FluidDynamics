@@ -78,7 +78,9 @@ describe("FluidModel", () => {
     let previousIndex = -1;
     for (let speed = FLOW_SPEED_RANGE.min; speed <= FLOW_SPEED_RANGE.max; speed += 0.05) {
       model.flowSpeedProperty.value = speed;
-      const index = FLOW_REGIMES.indexOf(model.flowRegimeProperty.value);
+      const regime = model.flowRegimeProperty.value;
+      expect(regime, `U=${speed}`).not.toBeNull();
+      const index = regime === null ? -1 : FLOW_REGIMES.indexOf(regime);
       expect(index, `U=${speed}`).toBeGreaterThanOrEqual(previousIndex);
       previousIndex = index;
     }
@@ -163,7 +165,7 @@ describe("FluidModel", () => {
     // Preference-backed mirrors, not experiment state: Reset All leaves them
     // to Preferences → Simulation, which it does not touch.
     expect(model.vorticityProperty.value, "vortex detail is a preference and survives reset").toBe(5);
-    expect(model.dyeDissipationProperty.value, "dye fade is a preference and survives reset").toBe(0.2);
+    expect(model.dyeDissipationProperty.value, "dye persistence is a preference and survives reset").toBe(0.2);
     expect(model.gridResolutionProperty.value, "grid resolution is a preference and survives reset").toBe("fine");
     expect(model.pressureIterationsProperty.value, "solver accuracy is a preference and survives reset").toBe(50);
 
@@ -199,14 +201,14 @@ describe("FluidModel", () => {
     highQualityPreference.dispose();
   });
 
-  it("mirrors the vorticity, dye-fade and grid-resolution preferences once attached", () => {
+  it("mirrors the vorticity, dye-persistence and grid-resolution preferences once attached", () => {
     const model = new FluidModel();
     const vorticityPreference = new NumberProperty(30);
-    const dyeFadePreference = new NumberProperty(0.5);
+    const dyePersistencePreference = new NumberProperty(0.5);
     const resolutionPreference = new Property<GridResolution>("veryFine");
 
     model.attachVorticity(vorticityPreference);
-    model.attachDyeDissipation(dyeFadePreference);
+    model.attachDyeDissipation(dyePersistencePreference);
     model.attachGridResolution(resolutionPreference);
 
     // link fires immediately, so the model starts at the preference's value.
@@ -215,7 +217,7 @@ describe("FluidModel", () => {
     expect(model.gridResolutionProperty.value).toBe("veryFine");
 
     vorticityPreference.value = 12;
-    dyeFadePreference.value = 0.9;
+    dyePersistencePreference.value = 0.9;
     resolutionPreference.value = "ultraFine";
     expect(model.vorticityProperty.value).toBe(12);
     expect(model.dyeDissipationProperty.value).toBe(0.9);
@@ -223,7 +225,7 @@ describe("FluidModel", () => {
 
     // The model is resettable without dragging the preferences along.
     vorticityPreference.value = VORTICITY_DEFAULT;
-    dyeFadePreference.value = DYE_DISSIPATION_DEFAULT;
+    dyePersistencePreference.value = DYE_DISSIPATION_DEFAULT;
     resolutionPreference.value = "standard";
     model.reset();
     expect(model.vorticityProperty.value).toBe(VORTICITY_DEFAULT);
@@ -233,11 +235,11 @@ describe("FluidModel", () => {
     // Dispose unhooks the model from the preferences without disposing them.
     model.dispose();
     vorticityPreference.value = 40;
-    dyeFadePreference.value = 0.3;
+    dyePersistencePreference.value = 0.3;
     resolutionPreference.value = "fine";
 
     vorticityPreference.dispose();
-    dyeFadePreference.dispose();
+    dyePersistencePreference.dispose();
     resolutionPreference.dispose();
   });
 });
@@ -277,6 +279,25 @@ describe("shader enum codes", () => {
 
   it("keeps 'none' as obstacle code 0, which the shader treats as no body", () => {
     expect(obstacleShapeCode("none")).toBe(0);
+  });
+});
+
+describe("which bodies have a regime", () => {
+  it("names one for the round bodies the thresholds describe, and for no other", () => {
+    const model = new FluidModel();
+    expect(model.flowRegimeProperty.value).toBe("vortexShedding");
+
+    for (const shape of ["none", "plate", "airfoil"] as const) {
+      model.obstacleShapeProperty.value = shape;
+      expect(model.flowRegimeProperty.value, shape).toBeNull();
+    }
+
+    model.obstacleShapeProperty.value = "ellipse";
+    expect(model.flowRegimeProperty.value, "an ellipse with its foci together is a disk").toBe("vortexShedding");
+    model.obstacleFocalRadiusProperty.value = 0.03;
+    expect(model.flowRegimeProperty.value, "a stretched ellipse is not").toBeNull();
+
+    model.dispose();
   });
 });
 

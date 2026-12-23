@@ -64,10 +64,15 @@ export class FluidDynamicsPreferencesNode extends VBox {
       label: prefStrings.vorticityStringProperty,
       accessibleName: a11y.vorticityStringProperty,
     });
-    const dyeFadeBox = createPreferenceSlider(preferencesModel.dyeDissipationProperty, DYE_DISSIPATION_RANGE, 2, {
-      label: prefStrings.dyeFadeStringProperty,
-      accessibleName: a11y.dyeFadeStringProperty,
-    });
+    const dyePersistenceBox = createPreferenceSlider(
+      preferencesModel.dyeDissipationProperty,
+      DYE_DISSIPATION_RANGE,
+      2,
+      {
+        label: prefStrings.dyePersistenceStringProperty,
+        accessibleName: a11y.dyePersistenceStringProperty,
+      },
+    );
 
     // Written out rather than looked up by key, so adding a member to the
     // as-const union in common/gpu/FluidGridSpec.ts fails to compile until it
@@ -109,7 +114,7 @@ export class FluidDynamicsPreferencesNode extends VBox {
     super({
       align: "left",
       spacing: 12,
-      children: [header, highQualitySolverCheckbox, vorticityBox, dyeFadeBox, resolutionBox],
+      children: [header, highQualitySolverCheckbox, vorticityBox, dyePersistenceBox, resolutionBox],
       // Nothing built above is torn down, and that is deliberate rather than an
       // oversight: PreferencesModel calls createContent() once and the dialog it
       // builds lives as long as the sim, so there is no moment at which this
@@ -148,6 +153,9 @@ function createPreferenceSlider(
     thumbTouchAreaXDilation: SLIDER_THUMB_TOUCH_DILATION_X_PX,
     thumbTouchAreaYDilation: SLIDER_THUMB_TOUCH_DILATION_Y_PX,
     accessibleName: options.accessibleName,
+    // Screen readers hear the rounded number the readout shows.
+    pdomCreateAriaValueText: () => valueStringProperty.value,
+    pdomDependencies: [valueStringProperty],
     // Twenty steps across the range, matching the keyboard feel of the panel
     // sliders this was promoted from.
     keyboardStep: range.getLength() / 20,

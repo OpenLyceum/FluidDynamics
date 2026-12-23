@@ -26,7 +26,7 @@ export class LabModel implements TModel {
   public readonly timer = new TimeModel({ initiallyPlaying: true, timeSpeedMultipliers: TIME_SPEED_MULTIPLIERS });
 
   public constructor(preferences: FluidDynamicsPreferencesModel) {
-    // Solver accuracy, vortex detail, dye fade and grid resolution are
+    // Solver accuracy, vortex detail, dye persistence and grid resolution are
     // preferences rather than screen controls, so the model subscribes to them
     // here instead of owning them.
     this.fluid.attachSolverQuality(preferences.highQualitySolverProperty);

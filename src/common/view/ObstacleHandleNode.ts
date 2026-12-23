@@ -20,7 +20,11 @@ import { type EmptySelfOptions, optionize } from "scenerystack/phet-core";
 import type { ModelViewTransform2 } from "scenerystack/phetcommon";
 import { Circle, type CircleOptions, DragListener, KeyboardDragListener } from "scenerystack/scenery";
 import FluidDynamicsColors from "../../FluidDynamicsColors.js";
-import { OBSTACLE_KEYBOARD_SPEED_MPS, obstacleDragBounds } from "../../FluidDynamicsConstants.js";
+import {
+  OBSTACLE_KEYBOARD_SPEED_MPS,
+  OBSTACLE_MOVE_ZONE_RADIUS_PX,
+  obstacleDragBounds,
+} from "../../FluidDynamicsConstants.js";
 import { StringManager } from "../../i18n/StringManager.js";
 
 export type ObstacleHandleNodeOptions = CircleOptions;
@@ -63,7 +67,11 @@ export class ObstacleHandleNode extends Circle {
       // The handle covers the body's bounding circle, which is the right grab
       // area for all three shapes: the plate is thinner and the airfoil longer,
       // but both fit inside it, and neither gains from a pixel-exact hit area.
-      this.radius = Math.abs(modelViewTransform.modelToViewDeltaX(diameter / 2));
+      // The smallest bodies get a little more, so there is something to press.
+      this.radius = Math.max(
+        Math.abs(modelViewTransform.modelToViewDeltaX(diameter / 2)),
+        OBSTACLE_MOVE_ZONE_RADIUS_PX,
+      );
       this.focusHighlight = Shape.circle(0, 0, this.radius + 4);
     });
 

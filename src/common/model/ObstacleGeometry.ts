@@ -4,14 +4,15 @@
  * Pure geometry shared by the obstacle's drag handles, kept free of scenery so
  * it is unit-testable like the rest of the model.
  *
- * Every chorded body this sim offers — the plate, the symmetric airfoil, the
- * ellipse — looks the same after a half turn, so an angle of attack α and α ±
- * 180° describe the same body. The handles exploit that: they aim a drag
- * wherever the pointer actually is and fold the result back into the ±90°
- * range the model stores.
+ * The plate and the ellipse look the same after a half turn, so an angle of
+ * attack α and α ± 180° describe the same body. The handles exploit that: they
+ * aim a drag wherever the pointer actually is and fold the result back into the
+ * ±90° range the model stores. The airfoil has a round nose and a sharp tail, so
+ * folding would flip it end for end; it stops at ±90° instead.
  */
 
 import { ANGLE_OF_ATTACK_RANGE } from "../../FluidDynamicsConstants.js";
+import type { ObstacleShape } from "./ObstacleShape.js";
 
 /**
  * Folds an angle in degrees into the angle-of-attack range using the chord's
@@ -26,6 +27,36 @@ export function wrapAngleOfAttackDeg(deg: number): number {
     angle += 180;
   }
   return angle;
+}
+
+/**
+ * The angle of attack a body of this shape takes when asked for `deg`, which may
+ * be off by whole turns. `currentDeg` says which side an airfoil turned past
+ * broadside came from, and so which end of the range it stops at.
+ */
+export function constrainAngleOfAttackDeg(shape: ObstacleShape, deg: number, currentDeg: number): number {
+  if (shape !== "airfoil") {
+    return wrapAngleOfAttackDeg(deg);
+  }
+  const turns = Math.floor((deg - currentDeg + 180) / 360);
+  return ANGLE_OF_ATTACK_RANGE.constrainValue(deg - 360 * turns);
+}
+
+/**
+ * The ellipse's minor semi-axis b = √(a² − c²), from its diameter 2a and focal
+ * half-separation c.
+ */
+export function ellipseMinorSemiAxis(diameter: number, focalRadius: number): number {
+  return Math.sqrt(Math.max((diameter * diameter) / 4 - focalRadius * focalRadius, 0));
+}
+
+/**
+ * The inverse: the focal half-separation that gives a minor semi-axis b, kept
+ * between a circle and the slimmest ellipse the model allows.
+ */
+export function focalRadiusForMinorSemiAxis(diameter: number, minorSemiAxis: number, maxFraction: number): number {
+  const b = Math.max(minorSemiAxis, 0);
+  return Math.min(Math.sqrt(Math.max((diameter * diameter) / 4 - b * b, 0)), maxFocalRadius(diameter, maxFraction));
 }
 
 /**
