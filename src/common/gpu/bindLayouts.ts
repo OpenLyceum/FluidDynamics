@@ -78,6 +78,9 @@ const scalarOut: BindingSpec = { kind: "storageTexture", format: SCALAR_FORMAT }
 const tracersInOut: BindingSpec = { kind: "storageBuffer", access: "read-write" };
 const tracersIn: BindingSpec = { kind: "storageBuffer", access: "read-only" };
 
+/** One vec4 per grid column, scratch space for the channel-flux solve. */
+const columnsInOut: BindingSpec = { kind: "storageBuffer", access: "read-write" };
+
 export const BIND_LAYOUTS = {
   /** Bakes the obstacle SDF. The one kernel that does not read the result. */
   mask: {
@@ -133,6 +136,20 @@ export const BIND_LAYOUTS = {
     label: "two-in-scalar",
     stage: "compute",
     bindings: { 0: uniform, 1: unfilterable, 2: unfilterable, 3: scalarOut, [OBSTACLE_BINDING]: unfilterable },
+  },
+
+  /** The channel-length pressure correction, shared by its three entry points. */
+  channelFlux: {
+    label: "channel-flux",
+    stage: "compute",
+    bindings: {
+      0: uniform,
+      1: unfilterable,
+      2: unfilterable,
+      3: scalarOut,
+      4: columnsInOut,
+      [OBSTACLE_BINDING]: unfilterable,
+    },
   },
 
   display: {
@@ -192,6 +209,7 @@ export const SHADER_LAYOUTS = {
   "vorticity.wgsl": "mixedRGBA",
   "forces.wgsl": "oneInRGBA",
   "divergence.wgsl": "oneInScalar",
+  "channelFlux.wgsl": "channelFlux",
   "pressure.wgsl": "twoInScalar",
   "gradientSubtract.wgsl": "mixedRGBA",
   "dye.wgsl": "oneInRGBA",

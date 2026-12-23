@@ -19,6 +19,18 @@
 @group(0) @binding(3) var outTex : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(6) var obstacleTex : texture_2d<f32>;
 
+// Turns the "vortex detail" setting into a multiple of U/D. Chosen so the default
+// flow (U = 0.6 m/s, D = 0.15 m) gets a rate of 1/s per unit of the setting.
+const CONFINEMENT_SCALE: f32 = 0.25;
+
+// Largest share of the local cell-scale velocity difference one step may add.
+const CONFINEMENT_MAX_GAIN: f32 = 0.35;
+
+// Reynolds numbers between which confinement fades in. The start is
+// RE_SHEDDING_ONSET in FluidDynamicsConstants.ts.
+const CONFINEMENT_RE_START: f32 = 47.0;
+const CONFINEMENT_RE_FULL: f32 = 50.0;
+
 fn curlAt(cell: vec2<i32>) -> f32 {
   return textureLoad(curlTex, clampCell(cell, u), 0).x;
 }
@@ -63,14 +75,26 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   // put back — and adding the force anyway drives a wake unstable that should
   // physically stay steady and symmetric.
   //
-  // This is what keeps the low-Reynolds-number end of the flow-speed slider
-  // showing an attached laminar wake instead of shedding.
+  // The local speed enters only through this ratio, h·|u|/2ν, which is a
+  // function of Re and the grid alone.
   let numericalViscosity = 0.5 * h * length(velocity);
   let weight = numericalViscosity / (numericalViscosity + u.viscosity + 1.0e-12);
 
-  // N × ω in two dimensions. The factor of h keeps the force's effect
-  // independent of grid resolution.
-  let force = vec2<f32>(n.y, -n.x) * curl * u.vorticity * h * weight;
+  // ── … and at which Reynolds numbers ─────────────────────────────────────────
+  // Below the shedding threshold the true wake is steady, so any push toward
+  // instability is wrong however small. Confinement fades in just above it.
+  let diameter = 2.0 * u.obstacleRadius;
+  let reynolds = u.inflowSpeed * diameter / max(u.viscosity, 1.0e-12);
+  let onset = smoothstep(CONFINEMENT_RE_START, CONFINEMENT_RE_FULL, reynolds);
 
-  textureStore(outTex, cell, vec4<f32>(velocity + force * u.dt, 0.0, 1.0));
+  // ── The force: N × ω, made dimensionless ────────────────────────────────────
+  // Measured against the flow's own inertia, U²/D, the force must depend only on
+  // dimensionless quantities, or two flows with the same Re would get different
+  // wakes. So its rate scales as U/D. The factor of h keeps its effect
+  // independent of grid resolution. The cap is for stability: the force is added
+  // explicitly, and at large U·dt/D one step would overshoot.
+  let gain = min(CONFINEMENT_SCALE * u.vorticity * u.inflowSpeed / diameter * u.dt, CONFINEMENT_MAX_GAIN);
+  let impulse = vec2<f32>(n.y, -n.x) * curl * gain * h * weight * onset;
+
+  textureStore(outTex, cell, vec4<f32>(velocity + impulse, 0.0, 1.0));
 }

@@ -24,6 +24,12 @@ const BOUNDARY_CELLS: i32 = 2;
 // Transverse inflow perturbation, as a fraction of the inflow speed.
 const INFLOW_NOISE: f32 = 0.004;
 
+// Velocity a stroke adds under the pointer, in m/s per metre of stroke. A fixed
+// impulse per metre, not a division by the time step: the same stroke then pushes
+// equally hard at every playback speed and frame rate. 60/s makes a drag seen by
+// a 60 Hz display push the fluid at the pointer's own speed.
+const STIR_IMPULSE_PER_METRE: f32 = 60.0;
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let cell = id.xy;
@@ -70,17 +76,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
   // ── Pointer impulse ─────────────────────────────────────────────────────────
   // A paused frame still submits a live pointer (dye.wgsl injects at dt = 0),
-  // but an impulse is a velocity and dividing the per-frame delta by a timestep
-  // the frame does not have is meaningless — the epsilon below would turn a
-  // 5 mm drag into 5000 m/s, every paused frame, until the half-float field
-  // overflows to NaN. So the impulse only exists when time is advancing.
+  // but with time standing still the push would pile up in the same fluid, frame
+  // after frame. So the impulse only exists when time is advancing.
   if (u.pointerActive > 0.5 && u.dt > 0.0) {
     let d = p - u.pointerPos;
     // Gaussian falloff, so the impulse has no hard edge to shed spurious vorticity from.
     let falloff = exp(-dot(d, d) / (u.pointerRadius * u.pointerRadius));
-    // pointerDelta is the pointer's motion in metres this frame; dividing by dt
-    // turns it into the velocity the learner is "pushing" the fluid at.
-    velocity += (u.pointerDelta / max(u.dt, 1.0e-6)) * falloff;
+    // pointerDelta is the pointer's motion in metres this frame.
+    velocity += u.pointerDelta * STIR_IMPULSE_PER_METRE * falloff;
   }
 
   textureStore(outTex, cell, vec4<f32>(velocity, 0.0, 1.0));

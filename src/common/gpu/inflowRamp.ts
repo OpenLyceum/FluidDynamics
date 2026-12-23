@@ -43,8 +43,8 @@ export type InflowRampState = {
  * One step of the ramp.
  *
  * `state === null` means there is no history — the first step, or the fluid was
- * just reset — where the applied speed snaps to the target: a field at rest is
- * already consistent with any inflow, so there is nothing to smooth. A dt of
+ * just reset — where the applied speed snaps to the target: the engine fills the
+ * channel with fluid already moving at that speed, so there is nothing to smooth. A dt of
  * zero (the paused path) advances nothing, leaving the boundary frozen at its
  * current speed until the sim plays again.
  */

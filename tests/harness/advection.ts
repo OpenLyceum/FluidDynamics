@@ -95,6 +95,8 @@ export async function advectProfile(quantity: "dye" | "velocity", displacementCe
         velocityScale: 1,
         time: 0,
         tracerEmitBatch: -1,
+        pressureTimeStep: 1,
+        pressureWarmStart: 1,
       },
       grid,
     );

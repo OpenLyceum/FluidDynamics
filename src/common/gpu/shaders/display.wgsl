@@ -68,6 +68,16 @@ fn divergingRamp(t: f32) -> vec3<f32> {
   return mix(neutral, hue, sqrt(magnitude));
 }
 
+// Vorticity, in units of U/D, at which its ramp saturates. Vortices in the street
+// reach a few U/D and the thin shear layers on the body several times that.
+const VORTICITY_RAMP_TOP: f32 = 10.0;
+
+// velocityScale is the top of the speed ramp, twice the inflow speed (see
+// VELOCITY_SCALE_FACTOR in FluidFieldNode.ts).
+fn referenceSpeed() -> f32 {
+  return max(0.5 * u.velocityScale, 1.0e-6);
+}
+
 @fragment
 fn fs(input: VertexOutput) -> @location(0) vec4<f32> {
   let uv = input.uv;
@@ -82,19 +92,21 @@ fn fs(input: VertexOutput) -> @location(0) vec4<f32> {
     let speed = length(textureSampleLevel(velocityTex, linearSampler, uv, 0.0).xy);
     colour = sequentialRamp(speed / max(u.velocityScale, 1.0e-6));
   } else if (mode == 2) {
-    // Vorticity is scaled by the time it takes fluid to cross one cell, which
-    // makes the display independent of both grid resolution and flow speed.
+    // Vorticity is scaled by U/D, the rotation rate of the flow itself, so a
+    // vortex keeps its colour at every grid resolution and flow speed.
     //
     // textureLoad rather than textureSampleLevel: curl and pressure are r32float,
     // which WebGPU does not guarantee is filterable, so they are bound as
     // 'unfilterable-float' and cannot be used with a filtering sampler.
     let curl = textureLoad(curlTex, uvToCell(uv, u), 0).x;
-    let scale = max(u.velocityScale, 1.0e-6) / cellSize(u);
+    let scale = VORTICITY_RAMP_TOP * referenceSpeed() / max(2.0 * u.obstacleRadius, 1.0e-6);
     colour = divergingRamp(curl / scale);
   } else {
-    let pressure = textureLoad(pressureTex, uvToCell(uv, u), 0).x;
-    let scale = max(u.velocityScale, 1.0e-6) * cellSize(u);
-    colour = divergingRamp(pressure / scale);
+    // The solver stores pressure × dt. Dividing the step out gives p/ρ in m²/s²,
+    // which is the same at every playback speed; U² is its natural scale.
+    let pressure = textureLoad(pressureTex, uvToCell(uv, u), 0).x / max(u.pressureTimeStep, 1.0e-6);
+    let speed = referenceSpeed();
+    colour = divergingRamp(pressure / (speed * speed));
   }
 
   // ── Obstacle ────────────────────────────────────────────────────────────────

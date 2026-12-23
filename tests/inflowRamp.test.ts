@@ -17,7 +17,7 @@ import { FLOW_SPEED_RESPONSE_TIME } from "../src/FluidDynamicsConstants.js";
 const DT = 1 / 60;
 
 describe("advanceInflowRamp", () => {
-  it("snaps to the target when there is no history, because a field at rest matches any inflow", () => {
+  it("snaps to the target when there is no history, because the channel starts filled at that speed", () => {
     const state = advanceInflowRamp(null, 0.6, DT);
     expect(state.applied).toBe(0.6);
     expect(state.target).toBe(0.6);

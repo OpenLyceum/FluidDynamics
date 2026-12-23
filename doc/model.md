@@ -21,7 +21,7 @@ group those combine into, which is why it is displayed next to the flow.
 | Symbol | Quantity | Unit | Range |
 |---|---|---|---|
 | **u** | velocity field | m/s | — |
-| *p* | pressure (divided by density) | m²/s | — |
+| *p* | pressure (divided by density) | m²/s² | — |
 | ω | vorticity, ∂v/∂x − ∂u/∂y | 1/s | — |
 | *U* | inflow speed | m/s | 0.05 – 3 |
 | ν | kinematic viscosity | m²/s | 3×10⁻⁴ – 10⁻¹ |
@@ -31,7 +31,7 @@ group those combine into, which is why it is displayed next to the flow.
 | Re | Reynolds number, *UD*/ν | — | ≈0.08 – 8000 |
 
 Density is not a separate quantity: it is constant, and dividing the momentum
-equation through by it leaves the kinematic viscosity and a pressure in m²/s.
+equation through by it leaves the kinematic viscosity and a pressure in m²/s².
 Nothing in the simulation depends on the fluid's actual density.
 
 ## Governing equations
@@ -72,9 +72,11 @@ compute shaders. Each frame advances the velocity field through:
 3. **Vorticity confinement** — a correction, not a physical term. See below.
 4. **Forcing and boundaries** — inflow, outflow, walls, and the learner's
    pointer.
-5. **Projection** — ∇·u is computed, ∇²p = ∇·u is solved by red-black successive
-   over-relaxation (30 alternating red/black sweeps, 50 with the higher-accuracy
-   preference), and ∇p is subtracted. By the Helmholtz–Hodge decomposition this
+5. **Projection** — ∇·u is computed, ∇²p = ∇·u is solved, and ∇p is subtracted.
+   The solve has two levels: the part of the error as long as the channel is
+   removed exactly, column by column (see below), and the rest by red-black
+   successive over-relaxation (30 alternating red/black sweeps, 50 with the
+   higher-accuracy preference). By the Helmholtz–Hodge decomposition this
    leaves the divergence-free part of the field, which is what incompressibility
    means. Red-black ordering runs Gauss–Seidel in parallel, and over-relaxation
    (ω = 1.7) squares the per-sweep error reduction, so the same dispatch budget
@@ -145,6 +147,19 @@ over-relaxation near 2 is a poor smoother. Simulated across the grid sizes and
 sweep budgets the sim offers, the residual left at the end of a frame is flat
 between ω = 1.7 and 1.8 and climbs steeply above 1.85. It stays at 1.7.
 
+**The channel-length error is solved exactly, not iterated.** Along a channel,
+incompressibility says something very simple: the mean axial speed across every
+column equals the inflow speed, at every moment. Relaxation sweeps cannot enforce
+it, because each one carries information only a cell or two and the channel is
+hundreds of cells long. Left to the sweeps alone, the flow surged to nearly twice
+the inflow speed after every reset and then almost stopped, for many seconds. So
+before the sweeps, `channelFlux.wgsl` sums the pressure equation down each column,
+which leaves a one-dimensional problem along the channel that two running sums
+solve outright. Every column then carries the inflow's flux to within about 1 %,
+on every grid. The run also starts from a uniform stream at the inflow speed
+rather than from rest, since a channel at rest with a running inlet breaks the
+same rule.
+
 ### Grid
 
 Cell-centred and collocated — velocity, pressure, dye and vorticity all live at
@@ -163,6 +178,11 @@ fine. Cells are square at every resolution.
 
 The Neumann pressure condition on the obstacle is what makes the body solid. Left
 out, the projection pushes fluid straight through it and no wake forms at all.
+
+A cell is solid when its centre is inside the body. A plate or airfoil thinner
+than a cell could miss every centre, so no body is ever thinner than 1.5 cells.
+That minimum is part of the shape itself: the body is drawn as thick as the flow
+feels it. On the finer grids it is correspondingly thinner.
 
 **Why the inflow ramps.** The inflow is a Dirichlet condition and the projection
 is incompressible, which together make a step change of speed singularly
@@ -199,7 +219,10 @@ used to push in the *other* direction — an under-converged viscous solve makin
 the fluid thinner than the slider says — is what the scheduled diffusion sweeps
 above remove. The regime
 boundaries in `FlowRegime.ts` are the classical values for a circular cylinder
-(Re ≈ 5, 47 and 200), and the solver was tuned to reproduce the matching
+(Re ≈ 5, 47 and 200). They mean nothing for a thin plate along the flow or a slim
+airfoil, whose wakes stay steady far beyond them, so the simulation names a regime
+only for a round body. For any other it shows Re alone, based on the body's
+length, and with no body it shows neither. For the cylinder, the solver was tuned to reproduce the matching
 *behaviour* at those nominal numbers rather than the labels being moved to fit
 the solver.
 
@@ -211,11 +234,21 @@ that pushes rotation back toward its concentrations, restoring what the numerics
 removed. It adds energy to the flow, so it is a visual-fidelity knob, not a term
 in Navier–Stokes.
 
-Its strength is scaled by *h*|**u**|/2 ÷ (*h*|**u**|/2 + ν), the fraction of the
-total damping that is numerical. This matters: at full strength it destabilises
-wakes that should be steady, and a cylinder at Re ≈ 15 sheds vortices it has no
-business shedding. With the scaling, the low-Reynolds-number end shows the
-attached symmetric wake it should.
+Because it adds energy, it must not decide the regime. Three things keep it from
+doing so:
+
+- The force is proportional to *U*/*D*, so that measured against the flow's own
+  inertia it depends only on dimensionless quantities. With a fixed rate instead,
+  a slow flow got relatively more of it than a fast one, and two flows with the
+  same Re had different wakes.
+- It is scaled by *h*|**u**|/2 ÷ (*h*|**u**|/2 + ν), the fraction of the total
+  damping that is numerical.
+- It is off below the shedding threshold, Re = 47, and fades in just above it.
+  A wake that should be steady gets no push at all.
+
+An engine test checks the result: a cylinder at Re = 20, 30 and 40 keeps a steady
+wake, and at 60 and 90 it sheds, whether that Re was reached by changing the speed
+or the viscosity.
 
 **The inflow is slightly perturbed.** Flow past a cylinder is symmetric about the
 centreline, and so is the grid; a perfectly symmetric initial condition stays

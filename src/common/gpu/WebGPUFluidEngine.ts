@@ -11,8 +11,8 @@
  * ── One frame ─────────────────────────────────────────────────────────────────
  *   [bake obstacle mask, if it moved] → advect velocity (MacCormack: predict →
  *   correct) → diffuse (viscosity, red-black SOR ×N) → curl → vorticity
- *   confinement → forces & boundaries → divergence → pressure (red-black SOR ×N)
- *   → subtract pressure gradient → inject dye → advect dye (MacCormack) →
+ *   confinement → forces & boundaries → divergence → channel-flux correction →
+ *   pressure (red-black SOR ×N) → subtract pressure gradient → inject dye → advect dye (MacCormack) →
  *   [advect tracer dots, if shown] → display [→ draw tracer dots]
  *
  * Every compute dispatch above is recorded into a single compute pass on a
@@ -83,6 +83,7 @@ import {
 } from "./FluidUniforms.js";
 import { advanceInflowRamp, type InflowRampState, isInflowSettling } from "./inflowRamp.js";
 import advectWGSL from "./shaders/advect.wgsl?raw";
+import channelFluxWGSL from "./shaders/channelFlux.wgsl?raw";
 import commonWGSL from "./shaders/common.wgsl?raw";
 import curlWGSL from "./shaders/curl.wgsl?raw";
 import diffuseWGSL from "./shaders/diffuse.wgsl?raw";
@@ -104,8 +105,14 @@ import {
   type TracerReleaseState,
 } from "./tracerSchedule.js";
 
+/** Columns handled per workgroup by channelFlux.wgsl's reduceColumns. Must match its @workgroup_size. */
+const COLUMN_WORKGROUP_SIZE = 64;
+
 /** Everything step() needs that is not derived from the grid. */
-export type FluidStepValues = Omit<FluidUniformValues, "domainWidth" | "domainHeight" | "dt" | "tracerEmitBatch"> & {
+export type FluidStepValues = Omit<
+  FluidUniformValues,
+  "domainWidth" | "domainHeight" | "dt" | "tracerEmitBatch" | "pressureTimeStep" | "pressureWarmStart"
+> & {
   readonly pressureIterations: number;
   /**
    * Whether the tracer dots are shown. Not a uniform: it gates the advection
@@ -136,8 +143,13 @@ class PingPong {
       size: [grid.width, grid.height],
       format,
       // COPY_SRC so the engine integration test can read the velocity field
-      // back; unused by the solver itself.
-      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      // back; unused by the solver itself. RENDER_ATTACHMENT (which r32float
+      // supports too) so the velocity can be cleared to the starting flow.
+      usage:
+        GPUTextureUsage.STORAGE_BINDING |
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_SRC |
+        GPUTextureUsage.RENDER_ATTACHMENT,
     };
     this.textures = [
       trackAllocation(device.createTexture({ ...descriptor, label: `${label}0` })),
@@ -188,6 +200,8 @@ type FluidFields = {
   /** The same scratch role, for the dye's MacCormack corrector. */
   readonly dyeTemp: GPUTexture;
   readonly dyeTempView: GPUTextureView;
+  /** Per-column scratch of the channel-flux solve; see channelFlux.wgsl. */
+  readonly columns: GPUBuffer;
   readonly divergence: GPUTexture;
   readonly divergenceView: GPUTextureView;
   readonly curl: GPUTexture;
@@ -287,10 +301,16 @@ export class WebGPUFluidEngine {
 
   /**
    * Where the inflow boundary's ramp toward the slider's speed stands, or null
-   * before the first step (and after a reset, where the field at rest is
-   * consistent with any inflow). See inflowRamp.ts.
+   * before the first step (and after a reset, where the channel is refilled
+   * with fluid already moving at the slider's speed). See inflowRamp.ts.
    */
   private inflowRamp: InflowRampState | null = null;
+
+  /**
+   * Length of the last step that advanced time, or 0 before the first one. The
+   * pressure texture holds pressure × this.
+   */
+  private lastTimeStep = 0;
 
   /** How far the stream has carried since the last column of dots was released. */
   private tracerRelease: TracerReleaseState = initialTracerRelease();
@@ -475,6 +495,13 @@ export class WebGPUFluidEngine {
     // ramp as well as after it.
     this.advanceTracers(values.tracersVisible, dt, this.inflowRamp.applied);
 
+    // The stored pressure is p·dt. A paused frame leaves it alone, and the
+    // first step has none to rescale.
+    const pressureWarmStart = dt > 0 && this.lastTimeStep > 0 ? dt / this.lastTimeStep : 1;
+    if (dt > 0) {
+      this.lastTimeStep = dt;
+    }
+
     const packed = this.uniforms.pack(
       {
         ...values,
@@ -483,15 +510,21 @@ export class WebGPUFluidEngine {
         domainWidth: CHANNEL_WIDTH_M,
         domainHeight: CHANNEL_HEIGHT_M,
         tracerEmitBatch: this.tracerRelease.emitBatch,
+        pressureTimeStep: this.lastTimeStep,
+        pressureWarmStart,
       },
       this.grid,
     );
+    const isFirstStep = !this.hasStepped;
     const arePausedInputsUnchanged = this.hasStepped && pausedInputsEqual(packed, this.lastPacked);
     this.lastPacked.set(packed);
     this.hasStepped = true;
     this.device.queue.writeBuffer(this.uniformBuffer, 0, packed);
 
     const encoder = this.device.createCommandEncoder({ label: "fluid-frame" });
+    if (isFirstStep) {
+      this.recordStartingFlow(encoder, this.inflowRamp.applied);
+    }
     // How stiff the viscous solve is this step decides how many sweeps it gets;
     // zero on the paused path, where every sweep is the identity and only the
     // seeding dispatch is needed.
@@ -608,7 +641,7 @@ export class WebGPUFluidEngine {
     return uv;
   }
 
-  /** Clears the fluid state back to a channel at rest with no dye. */
+  /** Clears the fluid state back to a uniform stream with no dye. */
   public reset(): void {
     if (!this.isRunning) {
       return;
@@ -620,6 +653,7 @@ export class WebGPUFluidEngine {
     this.bindGroups = this.createBindGroups();
     this.isMaskStale = true;
     this.inflowRamp = null;
+    this.lastTimeStep = 0;
     this.tracerRelease = initialTracerRelease();
     this.hasStepped = false;
   }
@@ -635,6 +669,7 @@ export class WebGPUFluidEngine {
     this.bindGroups = this.createBindGroups();
     this.isMaskStale = true;
     this.inflowRamp = null;
+    this.lastTimeStep = 0;
     this.tracerRelease = initialTracerRelease();
     this.hasStepped = false;
   }
@@ -654,6 +689,30 @@ export class WebGPUFluidEngine {
   }
 
   // ── Frame recording ─────────────────────────────────────────────────────────
+
+  /**
+   * Fills the channel with fluid moving at the inflow speed.
+   *
+   * A channel at rest is not a legal starting point: an incompressible fluid
+   * carries the inflow's flux through every column at every moment, so a full
+   * inflow into still fluid would start the run with a channel-long error. The
+   * body needs no special case, because every kernel zeroes its solid cells.
+   */
+  private recordStartingFlow(encoder: GPUCommandEncoder, inflowSpeed: number): void {
+    encoder
+      .beginRenderPass({
+        label: "starting-flow",
+        colorAttachments: [
+          {
+            view: this.fields.velocity.views[this.fields.velocity.parity],
+            loadOp: "clear",
+            storeOp: "store",
+            clearValue: { r: inflowSpeed, g: 0, b: 0, a: 1 },
+          },
+        ],
+      })
+      .end();
+  }
 
   /**
    * Notes whether the baked obstacle field still describes the obstacle the
@@ -763,7 +822,17 @@ export class WebGPUFluidEngine {
     // 6-8. Projection: make the velocity field divergence-free. Red-black SOR
     //      alternates one red and one black sweep per step, so the dispatch
     //      count equals pressureIterations while each pair is a full GS iterate.
+    //      The sweeps cannot reach an error as long as the channel, so that one
+    //      is removed first, exactly — see channelFlux.wgsl.
     dispatch(this.pipelines.divergence, bg.divergence[this.fields.velocity.parity]);
+    const channelFlux = bg.channelFlux[this.fields.pressure.parity];
+    pass.setBindGroup(0, channelFlux);
+    pass.setPipeline(this.pipelines.reduceColumns);
+    pass.dispatchWorkgroups(Math.ceil(this.grid.width / COLUMN_WORKGROUP_SIZE));
+    pass.setPipeline(this.pipelines.solveColumns);
+    pass.dispatchWorkgroups(1);
+    dispatch(this.pipelines.applyColumns, channelFlux);
+    this.fields.pressure.swap();
     for (let i = 0; i < pressureIterations; i++) {
       dispatch(
         i % 2 === 0 ? this.pipelines.pressureRed : this.pipelines.pressureBlack,
@@ -867,6 +936,14 @@ export class WebGPUFluidEngine {
     const divergence = createFieldTexture("divergence", SCALAR_FORMAT);
     const divergenceView = divergence.createView();
 
+    const columns = trackAllocation(
+      device.createBuffer({
+        label: "channel-columns",
+        size: grid.width * 4 * Float32Array.BYTES_PER_ELEMENT,
+        usage: GPUBufferUsage.STORAGE,
+      }),
+    );
+
     const curl = createFieldTexture("curl", SCALAR_FORMAT);
     const curlView = curl.createView();
 
@@ -892,6 +969,7 @@ export class WebGPUFluidEngine {
       advectTempView,
       dyeTemp,
       dyeTempView,
+      columns,
       divergence,
       divergenceView,
       curl,
@@ -910,6 +988,7 @@ export class WebGPUFluidEngine {
     this.fields.advectTemp.destroy();
     this.fields.dyeTemp.destroy();
     this.fields.obstacle.destroy();
+    this.fields.columns.destroy();
     this.fields.divergence.destroy();
     this.fields.curl.destroy();
     this.fields.tracers.destroy();
@@ -1016,6 +1095,17 @@ export class WebGPUFluidEngine {
           uniform,
           { binding: 1, resource: velocityViews[p] },
           { binding: 2, resource: this.fields.divergenceView },
+          obstacle,
+        ]),
+      ),
+
+      channelFlux: perParity((p) =>
+        group(layouts.channelFlux, [
+          uniform,
+          { binding: 1, resource: pressureViews[p] },
+          { binding: 2, resource: this.fields.divergenceView },
+          { binding: 3, resource: pressureViews[p === 0 ? 1 : 0] },
+          { binding: 4, resource: { buffer: this.fields.columns } },
           obstacle,
         ]),
       ),
@@ -1144,6 +1234,9 @@ type Pipelines = {
   readonly vorticity: GPUComputePipeline;
   readonly forces: GPUComputePipeline;
   readonly divergence: GPUComputePipeline;
+  readonly reduceColumns: GPUComputePipeline;
+  readonly solveColumns: GPUComputePipeline;
+  readonly applyColumns: GPUComputePipeline;
   readonly pressureRed: GPUComputePipeline;
   readonly pressureBlack: GPUComputePipeline;
   readonly gradientSubtract: GPUComputePipeline;
@@ -1163,6 +1256,7 @@ type BindGroups = {
   readonly vorticity: [GPUBindGroup, GPUBindGroup];
   readonly forces: [GPUBindGroup, GPUBindGroup];
   readonly divergence: [GPUBindGroup, GPUBindGroup];
+  readonly channelFlux: [GPUBindGroup, GPUBindGroup];
   readonly pressure: [GPUBindGroup, GPUBindGroup];
   readonly gradientSubtract: [[GPUBindGroup, GPUBindGroup], [GPUBindGroup, GPUBindGroup]];
   readonly injectDye: [GPUBindGroup, GPUBindGroup];
@@ -1237,6 +1331,8 @@ function createPipelines(device: GPUDevice, canvasFormat: GPUTextureFormat): Pip
 
   const advectModule = module("advect", advectWGSL);
   const advectLayout = device.createPipelineLayout({ bindGroupLayouts: [layouts.advect] });
+  const channelFluxModule = module("channel-flux", channelFluxWGSL);
+  const channelFluxLayout = device.createPipelineLayout({ bindGroupLayouts: [layouts.channelFlux] });
   const pressureModule = module("pressure", pressureWGSL);
   const pressureLayout = device.createPipelineLayout({ bindGroupLayouts: [layouts.twoInScalar] });
   const diffuseModule = module("diffuse", diffuseWGSL);
@@ -1287,6 +1383,21 @@ function createPipelines(device: GPUDevice, canvasFormat: GPUTextureFormat): Pip
     vorticity: compute("vorticity", layouts.mixedRGBA, vorticityWGSL, "main"),
     forces: compute("forces", layouts.oneInRGBA, forcesWGSL, "main"),
     divergence: compute("divergence", layouts.oneInScalar, divergenceWGSL, "main"),
+    reduceColumns: device.createComputePipeline({
+      label: "channel-flux-reduce",
+      layout: channelFluxLayout,
+      compute: { module: channelFluxModule, entryPoint: "reduceColumns" },
+    }),
+    solveColumns: device.createComputePipeline({
+      label: "channel-flux-solve",
+      layout: channelFluxLayout,
+      compute: { module: channelFluxModule, entryPoint: "solveColumns" },
+    }),
+    applyColumns: device.createComputePipeline({
+      label: "channel-flux-apply",
+      layout: channelFluxLayout,
+      compute: { module: channelFluxModule, entryPoint: "applyColumns" },
+    }),
     pressureRed: device.createComputePipeline({
       label: "pressure-red",
       layout: pressureLayout,
@@ -1366,7 +1477,7 @@ function createPipelines(device: GPUDevice, canvasFormat: GPUTextureFormat): Pip
  */
 function pausedInputsEqual(a: Float32Array, b: Float32Array): boolean {
   for (let i = 0; i < a.length; i++) {
-    // dt changes when entering pause. Display mode and scale only affect the
+    // dt and the pressure factors derived from it change when entering pause. Display mode and scale only affect the
     // render pass; time and tracer release advance only during positive dt.
     // Tracer visibility clears its buffer independently in advanceTracers().
     if (
@@ -1374,6 +1485,8 @@ function pausedInputsEqual(a: Float32Array, b: Float32Array): boolean {
       i === UNIFORM_OFFSETS.visualization ||
       i === UNIFORM_OFFSETS.velocityScale ||
       i === UNIFORM_OFFSETS.time ||
+      i === UNIFORM_OFFSETS.pressureTimeStep ||
+      i === UNIFORM_OFFSETS.pressureWarmStart ||
       i === UNIFORM_OFFSETS.tracerEmitBatch
     ) {
       continue;

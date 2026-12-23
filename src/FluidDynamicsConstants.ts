@@ -182,6 +182,12 @@ export const DIFFUSION_SKIP_ALPHA = 1e-3;
  */
 export const MAX_PHYSICS_DT = 1 / 60;
 
+/**
+ * How far past MAX_PHYSICS_DT a step may run before the frame is split in two,
+ * as a fraction. Covers the ordinary jitter of a 60 Hz display.
+ */
+export const SUBSTEP_TOLERANCE = 0.1;
+
 /** Upper bound on substeps per frame, so a long stall cannot lock up the GPU. */
 export const MAX_SUBSTEPS_PER_FRAME = 3;
 
@@ -236,6 +242,16 @@ export const FLOW_SPEED_RESPONSE_TIME = 0.6;
  */
 export const VISCOSITY_RANGE = new Range(3e-4, 1e-1);
 export const VISCOSITY_DEFAULT = 1e-3;
+
+/**
+ * Keyboard steps of the viscosity slider, as fractions of a factor of ten. The
+ * slider is logarithmic, so each press multiplies or divides ν: by 10^0.1 ≈ 1.26
+ * for an arrow key, 1.05 with Shift, and 3.2 for Page Up and Page Down.
+ */
+export const VISCOSITY_KEYBOARD_STEPS_DECADES = { normal: 0.1, shift: 0.02, page: 0.5 } as const;
+
+/** Significant figures in the viscosity readout, enough to show every keyboard step. */
+export const VISCOSITY_SIGNIFICANT_FIGURES = 3;
 
 /**
  * Obstacle diameter D, in metres — the length scale in Re = U·D/ν.
@@ -346,17 +362,37 @@ export const KNOB_DOT_RADIUS_PX = 6;
 
 /**
  * View radius of the invisible hit/focus circle around that dot, in screen
- * pixels. Bounded by how close two knobs get: the ellipse's foci coincide at
- * zero eccentricity, and the airfoil's thickness knob rides near the leading
- * edge on a slim section, so a larger mouse target would start stealing presses
- * from its neighbour.
+ * pixels. Bounded by how close two knobs get on the smallest body, so a larger
+ * mouse target would start stealing presses from its neighbour.
  */
 export const KNOB_HIT_RADIUS_PX = 14;
 
 /**
+ * Radius around the body's centre that belongs to moving the body, in screen
+ * pixels. No knob's hit or touch area reaches into it, so pressing the middle of
+ * the body always moves it, however small the body is.
+ */
+export const OBSTACLE_MOVE_ZONE_RADIUS_PX = 12;
+
+/**
+ * Closest a knob is drawn to the body's centre, in screen pixels. The size knob
+ * sits on the leading edge except on bodies too small for that. Equal to the
+ * default body's radius, near enough, so only smaller bodies are affected.
+ */
+export const KNOB_MIN_OFFSET_PX = OBSTACLE_MOVE_ZONE_RADIUS_PX + KNOB_HIT_RADIUS_PX;
+
+/**
+ * How far off the surface the ellipse and thickness knobs float, in screen
+ * pixels. The surfaces they drag can lie almost on the centre, inside the move
+ * zone; a constant gap keeps the knob clear of it and still moving one for one
+ * with the surface.
+ */
+export const KNOB_STANDOFF_PX = OBSTACLE_MOVE_ZONE_RADIUS_PX + KNOB_HIT_RADIUS_PX;
+
+/**
  * How far a knob's *touch* area extends past that hit circle, in screen pixels.
- * Touch needs a bigger target than the mouse and tolerates the overlap, because
- * a finger cannot aim at a 12 px dot in the first place.
+ * Touch needs a bigger target than the mouse, because a finger cannot aim at a
+ * 12 px dot. The extra reaches outward only, away from the body's centre.
  */
 export const KNOB_TOUCH_DILATION_PX = 8;
 
@@ -512,6 +548,9 @@ export const TAPE_TIP_DEFAULT = new Vector2(1.1, 0.55);
  * whole tape and a long tail would sweep across the controls on the way out.
  */
 export const TAPE_TAKEOUT_SPAN_M = new Vector2(0.55, 0.3);
+
+/** Decimal places in the tape's readout: metres to the nearest centimetre. */
+export const TAPE_READOUT_DECIMALS = 2;
 
 /**
  * Where the ruler's centre sits when it is first taken out or Reset All runs,
@@ -678,6 +717,7 @@ FluidDynamicsNamespace.register("FluidDynamicsConstants", {
   DIFFUSION_RESIDUAL_TOLERANCE,
   DIFFUSION_SKIP_ALPHA,
   MAX_PHYSICS_DT,
+  SUBSTEP_TOLERANCE,
   MAX_SUBSTEPS_PER_FRAME,
   STEP_FORWARD_DT,
   FLOW_SPEED_RANGE,
@@ -685,6 +725,8 @@ FluidDynamicsNamespace.register("FluidDynamicsConstants", {
   FLOW_SPEED_RESPONSE_TIME,
   VISCOSITY_RANGE,
   VISCOSITY_DEFAULT,
+  VISCOSITY_KEYBOARD_STEPS_DECADES,
+  VISCOSITY_SIGNIFICANT_FIGURES,
   OBSTACLE_DIAMETER_RANGE,
   OBSTACLE_DIAMETER_DEFAULT,
   ANGLE_OF_ATTACK_RANGE,
@@ -699,6 +741,9 @@ FluidDynamicsNamespace.register("FluidDynamicsConstants", {
   AIRFOIL_MAX_THICKNESS_STATION,
   KNOB_DOT_RADIUS_PX,
   KNOB_HIT_RADIUS_PX,
+  OBSTACLE_MOVE_ZONE_RADIUS_PX,
+  KNOB_MIN_OFFSET_PX,
+  KNOB_STANDOFF_PX,
   KNOB_TOUCH_DILATION_PX,
   SIZE_KEYBOARD_STEP_M,
   ANGLE_KEYBOARD_STEP_DEG,
@@ -722,6 +767,7 @@ FluidDynamicsNamespace.register("FluidDynamicsConstants", {
   TAPE_BASE_DEFAULT,
   TAPE_TIP_DEFAULT,
   TAPE_TAKEOUT_SPAN_M,
+  TAPE_READOUT_DECIMALS,
   RULER_POSITION_DEFAULT,
   RULER_LENGTH_M,
   RULER_MAJOR_TICK_M,

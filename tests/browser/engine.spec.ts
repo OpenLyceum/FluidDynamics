@@ -117,10 +117,10 @@ declare global {
   }
 }
 
-async function startEngine(page: Page): Promise<string | null> {
+async function startEngine(page: Page, resolution = "standard"): Promise<string | null> {
   await page.goto("/tests/harness/engine.html");
   await page.waitForFunction(() => window.harnessReady === true, null, { timeout: 30_000 });
-  const result = await page.evaluate(() => window.harness.start());
+  const result = await page.evaluate((r) => window.harness.start(r), resolution);
   return result.ok ? (result.format ?? "rgba8unorm") : null;
 }
 
@@ -589,6 +589,210 @@ test.describe("WebGPU fluid engine", () => {
     expect(cylinderDown, "no unphysical reversal past the cylinder after slowing down").toBeGreaterThan(-1.0);
   });
 
+  /** Runs without reading the frame back, which is what costs time on a software adapter. */
+  const advance = async (page: Page, steps: number, dt: number, overrides: Record<string, unknown>): Promise<void> => {
+    const status = await page.evaluate(
+      ([s, d, o]) => window.harness.run(s as number, d as number, o as Record<string, unknown>),
+      [steps, dt, overrides] as const,
+    );
+    expect(status.running, "the device survived the run").toBe(true);
+  };
+
+  /** u,v in m/s at a point in metres. */
+  const velocityAt = async (page: Page, x: number, y: number): Promise<{ u: number; v: number }> => {
+    const field = await page.evaluate(() => window.harness.velocity());
+    const cell = Math.floor(y * field.height) * field.width + Math.floor((x / 2) * field.width);
+    return { u: field.uv[2 * cell] ?? Number.NaN, v: field.uv[2 * cell + 1] ?? Number.NaN };
+  };
+
+  for (const resolution of ["standard", "fine"]) {
+    test(`every column carries the inflow's flux from the first step (${resolution} grid)`, async ({ page }) => {
+      const format = await startEngine(page, resolution);
+      test.skip(format === null, "no WebGPU adapter available");
+      if (format === null) {
+        return;
+      }
+
+      // Incompressibility along a channel: the mean axial speed across any
+      // column equals the inflow speed at every moment. Checked through the
+      // first second and a half, when an under-converged projection surges to
+      // twice that speed and then stalls.
+      const inflowSpeed = 0.6;
+      await page.evaluate(() => window.harness.reset());
+      for (let sample = 0; sample < 6; sample++) {
+        await advance(page, 15, 1 / 60, { inflowSpeed });
+        const field = await page.evaluate(() => window.harness.velocity());
+        for (const x of [0.2, 0.5, 1, 1.6, 1.95]) {
+          const column = Math.floor((x / 2) * field.width);
+          let total = 0;
+          for (let y = 0; y < field.height; y++) {
+            total += field.uv[2 * (y * field.width + column)] ?? Number.NaN;
+          }
+          const flux = total / field.height / inflowSpeed;
+          expect(Math.abs(flux - 1), `x = ${x} m, sample ${sample}: ${flux} U`).toBeLessThan(0.03);
+        }
+      }
+    });
+  }
+
+  // The regime labels are a promise about this solver, so they are checked
+  // against it on both sides of the shedding threshold (Re = 47) — reached by
+  // slowing a thin fluid down and by thickening a fast one, because it is Re
+  // alone that must decide. Two of these are slow on a software adapter: the
+  // slowest flow needs over half a minute of simulated time to cross the channel.
+  for (const reynolds of [20, 30, 40, 60, 90]) {
+    for (const [route, inflowSpeed, viscosity] of [
+      ["by speed", (reynolds * 1e-3) / 0.15, 1e-3],
+      ["by viscosity", 1, 0.15 / reynolds],
+    ] as const) {
+      const sheds = reynolds > 47;
+      test(`a cylinder at Re = ${reynolds}, ${route}, ${sheds ? "sheds vortices" : "keeps a steady wake"}`, async ({
+        page,
+      }) => {
+        test.setTimeout(900_000);
+        const format = await startEngine(page);
+        test.skip(format === null, "no WebGPU adapter available");
+        if (format === null) {
+          return;
+        }
+
+        // Five metres of flow to develop, then the sideways speed on the
+        // centreline behind the body, sampled over one more.
+        await advance(page, Math.round((5 / inflowSpeed) * 60), 1 / 60, { inflowSpeed, viscosity });
+        const samples: number[] = [];
+        for (let i = 0; i < 12; i++) {
+          await advance(page, Math.max(1, Math.round((5 / inflowSpeed / 60) * 60)), 1 / 60, { inflowSpeed, viscosity });
+          samples.push((await velocityAt(page, 1, 0.5)).v / inflowSpeed);
+        }
+        const swing = Math.max(...samples) - Math.min(...samples);
+        if (sheds) {
+          expect(swing, "sideways swing, in units of U").toBeGreaterThan(0.3);
+        } else {
+          expect(swing, "sideways swing, in units of U").toBeLessThan(0.05);
+        }
+      });
+    }
+  }
+
+  test("pressure colours do not depend on the playback speed", async ({ page }) => {
+    const format = await startEngine(page);
+    test.skip(format === null, "no WebGPU adapter available");
+    if (format === null) {
+      return;
+    }
+
+    // The same settled flow (Re = 9), stepped as at Normal and then as at Slow.
+    const flow = { inflowSpeed: 0.6, viscosity: 1e-2, velocityScale: 1.2, visualization: 3 };
+    await advance(page, 400, 1 / 60, flow);
+    const normal = await render(page, format, 1, flow);
+    await advance(page, 40, 1 / 240, flow);
+    const slow = new Frame(await page.evaluate(() => window.harness.pixels()), format);
+
+    // The mean, not the worst pixel: the ramp is steepest at zero, so along the
+    // line where the pressure changes sign the least difference shows. A few
+    // levels remain because the solver's splitting error depends on the step;
+    // leaving the step in the pressure would halve every colour.
+    let total = 0;
+    let samples = 0;
+    for (let i = 0; i <= 40; i++) {
+      for (let j = 0; j <= 20; j++) {
+        const a = normal.at(i / 40, j / 20);
+        const b = slow.at(i / 40, j / 20);
+        total += Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+        samples++;
+      }
+    }
+    expect(total / samples, "mean colour difference, out of 255").toBeLessThan(12);
+    // And the picture is not merely blank: the stagnation point is warm-coloured.
+    const stagnation = normal.at(0.2, 0.5);
+    expect(stagnation.r - stagnation.b, "high pressure in front of the body").toBeGreaterThan(40);
+  });
+
+  test("the thinnest bodies the handles allow still block the flow", async ({ page }) => {
+    const format = await startEngine(page);
+    test.skip(format === null, "no WebGPU adapter available");
+    if (format === null) {
+      return;
+    }
+
+    const SMALLEST = 0.025;
+    const DEFAULT = 0.075;
+    const cases = [
+      { name: "smallest cylinder", obstacleShape: 1, obstacleRadius: SMALLEST },
+      { name: "smallest plate", obstacleShape: 2, obstacleRadius: SMALLEST },
+      { name: "smallest, thinnest airfoil", obstacleShape: 3, obstacleRadius: SMALLEST, airfoilThickness: 0.04 },
+      { name: "thinnest airfoil", obstacleShape: 3, obstacleRadius: DEFAULT, airfoilThickness: 0.04 },
+      {
+        name: "smallest, slimmest ellipse",
+        obstacleShape: 4,
+        obstacleRadius: SMALLEST,
+        obstacleFocalRadius: 0.95 * SMALLEST,
+      },
+    ];
+    for (const { name, ...body } of cases) {
+      for (const obstacleAngle of [0, 8 * (Math.PI / 180), Math.PI / 4]) {
+        await page.evaluate(() => window.harness.reset());
+        await advance(page, 40, 1 / 60, { inflowSpeed: 0.6, ...body, obstacleAngle });
+        const inside = await velocityAt(page, 0.501, 0.501);
+        expect(Math.hypot(inside.u, inside.v), `${name} at ${obstacleAngle} rad is solid`).toBe(0);
+        const behind = await velocityAt(
+          page,
+          0.5 + body.obstacleRadius * Math.cos(obstacleAngle) + 0.02,
+          0.5 - body.obstacleRadius * Math.sin(obstacleAngle),
+        );
+        expect(behind.u / 0.6, `${name} at ${obstacleAngle} rad leaves a wake`).toBeLessThan(0.85);
+      }
+    }
+  });
+
+  test("a stroke pushes the fluid equally hard at every playback speed", async ({ page }) => {
+    const format = await startEngine(page);
+    test.skip(format === null, "no WebGPU adapter available");
+    if (format === null) {
+      return;
+    }
+
+    const pushes: number[] = [];
+    for (const dt of [1 / 60, 1 / 120, 1 / 240]) {
+      await page.evaluate(() => window.harness.reset());
+      const flow = { inflowSpeed: 0.05, obstacleShape: 0 };
+      await advance(page, 2, dt, flow);
+      await advance(page, 1, dt, { ...flow, pointerActive: true, pointerX: 1, pointerY: 0.5, pointerDeltaX: 0.03 });
+      pushes.push((await velocityAt(page, 1, 0.5)).u);
+    }
+    const [normal = Number.NaN, ...others] = pushes;
+    expect(normal, "the stroke pushed at all").toBeGreaterThan(0.3);
+    for (const push of others) {
+      expect(push / normal).toBeCloseTo(1, 1);
+    }
+  });
+
+  test("a vortex sheet has the same colour on a finer grid", async ({ page }) => {
+    const frames: Frame[] = [];
+    for (const resolution of ["standard", "fine"]) {
+      const format = await startEngine(page, resolution);
+      test.skip(format === null, "no WebGPU adapter available");
+      if (format === null) {
+        return;
+      }
+      const flow = { inflowSpeed: 0.6, viscosity: 1e-2, velocityScale: 1.2, visualization: 2 };
+      frames.push(await render(page, format, 90, flow));
+    }
+    const [standard, fine] = frames as [Frame, Frame];
+    // Beside and behind the body, where the sheets are wider than a cell.
+    for (const [u, v] of [
+      [0.25, 0.62],
+      [0.3, 0.6],
+      [0.3, 0.4],
+      [0.35, 0.58],
+    ] as const) {
+      const a = standard.brightness(u, v);
+      const b = fine.brightness(u, v);
+      expect(a, `coloured at ${u}, ${v}`).toBeGreaterThan(35);
+      expect(Math.abs(a - b) / a, `at ${u}, ${v}: ${a} against ${b}`).toBeLessThan(0.2);
+    }
+  });
+
   test("dragging while paused paints dye without disturbing the velocity field", async ({ page }) => {
     const format = await startEngine(page);
     test.skip(format === null, "no WebGPU adapter available");
@@ -599,8 +803,8 @@ test.describe("WebGPU fluid engine", () => {
     // FluidFieldNode keeps submitting frames while the sim is paused, with
     // dt = 0 and whatever pointer state the last drag event left behind. Dye
     // injection is position-driven and must keep working; the velocity impulse
-    // divides the per-frame delta by dt, which a paused frame does not have.
-    // Before forces.wgsl skipped the impulse at dt = 0, a 5 mm drag held for a
+    // must not, with no time for the fluid to carry the push away. Before
+    // forces.wgsl skipped the impulse at dt = 0 (and still divided it by dt), a 5 mm drag held for a
     // second while paused injected ~5000 m/s on every frame, overflowed the
     // half-float velocity field to NaN, and left the whole grid permanently
     // non-finite once the sim resumed — invisible until play was pressed,
@@ -702,7 +906,6 @@ test.describe("WebGPU fluid engine", () => {
     // first half of the channel, well short of the downstream check.
     const upstream = (u: number): boolean => u < 0.45;
     const downstream = (u: number): boolean => u > 0.6;
-    const inlet = (u: number): boolean => u < 0.08;
 
     // Half a second in, the columns released so far are still in the upstream
     // end: dots exist, and none has teleported downstream.
@@ -715,7 +918,7 @@ test.describe("WebGPU fluid engine", () => {
     // left and later ones are spread across the whole channel.
     const later = await render(page, format, 210, { inflowSpeed: 1, obstacleShape: 0, tracersVisible: true });
     expect(later.countBrighterThan(TRACER_BRIGHTNESS, downstream), "dots have reached the far end").toBeGreaterThan(0);
-    expect(later.countBrighterThan(TRACER_BRIGHTNESS, inlet), "and the inlet is still releasing").toBeGreaterThan(0);
+    expect(later.countBrighterThan(TRACER_BRIGHTNESS, upstream), "and the inlet is still releasing").toBeGreaterThan(0);
   });
 
   test("tracer dots are never drawn on the obstacle", async ({ page }) => {

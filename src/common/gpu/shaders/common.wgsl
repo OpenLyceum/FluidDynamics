@@ -6,8 +6,8 @@
 // The SimUniforms struct below is the contract with FluidUniforms.ts: member
 // order here and the float offsets there must agree, and a unit test asserts it.
 // Fields are grouped by alignment (vec4 first, then vec2, then f32) so no member
-// needs implicit padding. The members occupy 144 bytes, which is both a multiple
-// of the struct's own 16-byte alignment and the uniform buffer's size.
+// needs implicit padding. The members occupy 152 bytes, which the struct's own
+// 16-byte alignment rounds up to the uniform buffer's 160.
 
 struct SimUniforms {
   // Dye injected at the inflow, in alternating bands. Two colors rather than one
@@ -57,6 +57,13 @@ struct SimUniforms {
   // Which column of tracer dots is released at the inlet this step, or -1 for
   // none. Decided on the CPU by tracerSchedule.ts; read only by tracerStep.wgsl.
   tracerEmitBatch : f32,
+  // Length of the last step that advanced time, in seconds. The solver stores
+  // pressure × dt; dividing by this turns it back into a pressure for display,
+  // including on a paused frame, whose own dt is zero.
+  pressureTimeStep  : f32,
+  // Factor that rescales the stored pressure to this step's dt before it seeds
+  // the solve: the ratio of this step to the last one.
+  pressureWarmStart : f32,
 }
 
 // ── Coordinate helpers ────────────────────────────────────────────────────────
@@ -98,7 +105,7 @@ fn toChordFrame(d: vec2<f32>, alpha: f32) -> vec2<f32> {
 // gap to the surface is used instead. Only the sign is load-bearing (it
 // decides which cells are solid); the magnitude is used for the outline in
 // the display pass, where a slightly wrong distance is invisible.
-fn airfoilSDF(d: vec2<f32>, chord: f32, thickness: f32, alpha: f32) -> f32 {
+fn airfoilSDF(d: vec2<f32>, chord: f32, thickness: f32, alpha: f32, minHalf: f32) -> f32 {
   // Rotate into the airfoil's frame, then shift so x runs 0..1 from leading edge.
   let local = toChordFrame(d, alpha);
   let x = local.x / chord + 0.5;
@@ -110,9 +117,11 @@ fn airfoilSDF(d: vec2<f32>, chord: f32, thickness: f32, alpha: f32) -> f32 {
     return length(local - nearest);
   }
 
-  let halfThickness =
+  let halfThickness = max(
     5.0 * thickness *
-    (0.2969 * sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1015 * x * x * x * x);
+    (0.2969 * sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1015 * x * x * x * x),
+    minHalf / chord,
+  );
   return (abs(y) - halfThickness) * chord;
 }
 
@@ -126,6 +135,13 @@ fn ellipseSDF(d: vec2<f32>, a: f32, b: f32, alpha: f32) -> f32 {
   return (length(local / vec2<f32>(a, b)) - 1.0) * min(a, b);
 }
 
+// Thinnest half-thickness, in cells, a body may have. A cell is solid when its
+// centre is inside the body, so a body thinner than a cell could miss every
+// centre and be drawn without blocking anything. 1.5 cells across is just over √2,
+// which leaves no gap at any tilt. Applied in obstacleSDF, so the mask and the
+// picture both get it.
+const MIN_HALF_THICKNESS_CELLS: f32 = 0.75;
+
 // Signed distance to the obstacle at a point in metres. Positive outside.
 // The shape codes match ObstacleShape.ts: 0 none, 1 cylinder, 2 plate, 3
 // airfoil, 4 ellipse.
@@ -134,6 +150,7 @@ fn obstacleSDF(p: vec2<f32>, uniforms: SimUniforms) -> f32 {
   let d = p - uniforms.obstacleCenter;
   let r = uniforms.obstacleRadius;
   let alpha = uniforms.obstacleAngle;
+  let minHalf = MIN_HALF_THICKNESS_CELLS * cellSize(uniforms);
 
   if (shape == 1) {
     return length(d) - r;
@@ -143,10 +160,10 @@ fn obstacleSDF(p: vec2<f32>, uniforms: SimUniforms) -> f32 {
     // attack it lies along the flow and slips through it; at ±90° it stands
     // broadside — the bluffest body available, shedding at the lowest speed of
     // the three.
-    return boxSDF(toChordFrame(d, alpha), vec2<f32>(r, r * 0.12));
+    return boxSDF(toChordFrame(d, alpha), vec2<f32>(r, max(r * 0.12, minHalf)));
   }
   if (shape == 3) {
-    return airfoilSDF(d, r * 2.0, uniforms.airfoilThickness, alpha);
+    return airfoilSDF(d, r * 2.0, uniforms.airfoilThickness, alpha, minHalf);
   }
   if (shape == 4) {
     // An ellipse with its foci on the major axis: a = D/2 out to the rim, and
@@ -155,7 +172,7 @@ fn obstacleSDF(p: vec2<f32>, uniforms: SimUniforms) -> f32 {
     // did, √ of a negative is NaN and every comparison after it is false.
     let c = min(uniforms.obstacleFocalRadius, 0.95 * r);
     let b = sqrt(max(r * r - c * c, r * r * 0.0025));
-    return ellipseSDF(d, r, b, alpha);
+    return ellipseSDF(d, r, max(b, minHalf), alpha);
   }
   // "none": a distance no cell can be inside of.
   return 1.0e9;

@@ -23,19 +23,17 @@
  *   byte 64   pointerPos     vec2
  *   byte 72   pointerDelta   vec2
  *   byte 80   dt             f32   (align 4)
- *   …         fifteen more f32, the last of which is `tracerEmitBatch`
- *   byte 144  end            — a multiple of 16, as the struct's alignment requires
+ *   …         seventeen more f32, the last of which is `pressureWarmStart`
+ *   byte 152  end of the members
+ *   byte 160  end of the buffer — a multiple of 16, as the struct's alignment requires
  *
- * The members happen to fill the buffer exactly. They need not: the size only
- * has to be at least the struct's own rounded-up size and itself a multiple of
- * 16, so a member added here may leave a few unwritten bytes of round-up at the
- * end, as one did before `tracerEmitBatch` closed the gap.
+ * The eight bytes between the two ends are the struct's round-up, never written.
  */
 
 import type { FluidGridSpec } from "./FluidGridSpec.js";
 
 /** Size of the uniform buffer in bytes. Must stay a multiple of 16. */
-export const UNIFORM_BUFFER_SIZE = 144;
+export const UNIFORM_BUFFER_SIZE = 160;
 
 /** Size of the uniform buffer in 32-bit words. */
 export const UNIFORM_FLOAT_COUNT = UNIFORM_BUFFER_SIZE / 4;
@@ -71,6 +69,8 @@ export const UNIFORM_OFFSETS = {
   velocityScale: 33,
   time: 34,
   tracerEmitBatch: 35,
+  pressureTimeStep: 36,
+  pressureWarmStart: 37,
 } as const;
 
 /** Everything the shaders need to know about one simulation step. */
@@ -110,6 +110,10 @@ export type FluidUniformValues = {
    * tracerSchedule.ts.
    */
   readonly tracerEmitBatch: number;
+  /** Length of the last step that advanced time, in seconds; turns stored p·dt back into p. */
+  readonly pressureTimeStep: number;
+  /** This step's dt over the last one's, applied to the pressure that seeds the solve. */
+  readonly pressureWarmStart: number;
 };
 
 /**
@@ -173,6 +177,8 @@ export class FluidUniforms {
     d[o.velocityScale] = values.velocityScale;
     d[o.time] = values.time;
     d[o.tracerEmitBatch] = values.tracerEmitBatch;
+    d[o.pressureTimeStep] = values.pressureTimeStep;
+    d[o.pressureWarmStart] = values.pressureWarmStart;
 
     return d;
   }
