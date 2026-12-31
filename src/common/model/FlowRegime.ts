@@ -32,6 +32,7 @@ export type FlowRegime = (typeof FLOW_REGIMES)[number];
  * Boundaries are exclusive-below / inclusive-at: exactly RE_SHEDDING_ONSET is
  * already "vortexShedding", matching the convention that the named value is
  * where the new behaviour begins.
+ * @internal Exported for unit tests; not part of the application API.
  */
 export function classifyFlowRegime(reynoldsNumber: number): FlowRegime {
   if (reynoldsNumber < RE_SEPARATION) {
